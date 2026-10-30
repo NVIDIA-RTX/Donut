@@ -116,7 +116,8 @@ private:
 static void ErrorCallback_GLFW(int error, const char *description)
 {
     fprintf(stderr, "GLFW error: %s\n", description);
-    exit(1);
+    if(error != GLFW_FEATURE_UNAVAILABLE)
+        exit(1);
 }
 
 static void WindowIconifyCallback_GLFW(GLFWwindow *window, int iconified)
