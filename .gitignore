@@ -10,6 +10,7 @@ CMakeCache.txt
 **/dxil/*.bin
 **/dxbc/*.bin
 *.sln
+*.slnx
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user

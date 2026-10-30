@@ -51,9 +51,13 @@ namespace donut::string_utils
 		trim(s);
 		trim(s, '+');
 
-		char buf[32];
-		buf[sizeof(buf) - 1] = 0;
-		strncpy(buf, s.data(), std::min(s.size(), sizeof(buf) - 1));
+        char buf[32];
+        const size_t copiedLength = std::min(s.size(), sizeof(buf) - 1);
+        if (copiedLength > 0)
+        {
+            strncpy(buf, s.data(), copiedLength);
+        }
+        buf[copiedLength] = '\0';
 		char* endptr = buf;
 		float value = strtof(buf, &endptr);
 
@@ -68,9 +72,13 @@ namespace donut::string_utils
 		trim(s);
 		trim(s, '+');
 
-		char buf[32];
-		buf[sizeof(buf) - 1] = 0;
-		strncpy(buf, s.data(), std::min(s.size(), sizeof(buf) - 1));
+        char buf[32];
+        const size_t copiedLength = std::min(s.size(), sizeof(buf) - 1);
+        if (copiedLength > 0)
+        {
+            strncpy(buf, s.data(), copiedLength);
+        }
+        buf[copiedLength] = '\0';
 		char* endptr = buf;
 		double value = strtod(buf, &endptr);
 

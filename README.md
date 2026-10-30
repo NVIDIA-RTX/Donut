@@ -13,6 +13,8 @@ Donut has originated from the VRWorks Multi-Projection SDK and has been improved
 * A C++ 17 compiler (Visual Studio 2022, GCC 11 or Clang 14)
 * A shader compiler (FXC for DX11, DXC for DX12, DXC-SPIR-V for Vulkan - the newer the better)
 
+When `DONUT_WITH_NVRHI` is enabled (the default), `donut_engine` requires the C++17 `float` overloads of `std::from_chars` and `std::to_chars`, including general-format precision. Use the MSVC STL supplied with Visual Studio 2022, [libstdc++ 11 or newer](https://gcc.gnu.org/gcc-11/changes.html#libstdcxx), or [libc++ 20 or newer](https://libcxx.llvm.org/Status/Cxx17.html). Clang's version alone is insufficient: its selected standard-library headers and linked libraries must provide these overloads. CMake verifies this requirement with a compile-and-link check during configuration.
+
 ## Dependencies
 
 Required (all included as git submodules):
@@ -79,6 +81,12 @@ In addition to glTF, Donut supports its own [JSON-based scene layout files](doc/
 ### Scene memory statistics
 
 For geometry buffer accounting, see [scene geometry memory statistics](doc/MemoryStats.md).
+
+### Console execution
+
+Donut preserves immediate console execution by default and provides an explicit queued
+API for processing commands at a safe point in the frame. See [console execution and
+migration](doc/ConsoleExecution.md) for startup modes, display integration and threading.
 
 ### Render passes
 

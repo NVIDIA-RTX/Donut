@@ -22,74 +22,84 @@
 
 #pragma once
 
-#include <memory>
-#include <string>
-#include <string_view>
-#include <vector>
+#include <donut/engine/ConsoleManager.h>
 
 namespace donut::engine
 {
-	class TextureCache;
+class TextureCache;
 
-	namespace console
-	{
-		// Commnad-line lexer (splits a command line into a vector of tokens)
-		//
-		// Valid tokens:
-		//   - identifiers: none
-		//   - keywords   : none
-		//   - separator  : none
-		//   - operator   : none
-		//   - literals   : strings
-		//
-		// Lexical grammar:
-		//
-		//   - strings: valid strings are sequences of characters separated by
-		//     white-space characters. Single quotes (') and double quotes (")
-		//     can be used as delimiters. Backslash (\) can be used to escape
-		//     quotes and space.
-		//  
+namespace console
+{
+enum class TokenType
+{
+    INVALID = 0,
+    STRING
+};
 
-		enum class TokenType
-		{
-			INVALID = 0,
-			STRING
-		};
+struct Token
+{
+    TokenType type = TokenType::INVALID;
+    std::string value;
+};
 
-		struct Token
-		{
-			TokenType type = TokenType::INVALID;
-			std::string value;
-		};
+struct CompletionCandidate
+{
+    std::string text;
+    std::string description;
+    std::string replacement;
+    bool variableCandidate = false;
+};
 
-		class Lexer;
+struct CompletionResult
+{
+    size_t replacementBegin = 0;
+    size_t replacementEnd = 0;
+    std::string prefix;
+    uint64_t registryRevision = 0;
+    std::vector<CompletionCandidate> candidates;
+};
 
-		// Command-line interpreter
+class Interpreter
+{
+public:
+    Interpreter();
 
-		class Interpreter
-		{
-		public:
+    struct Result
+    {
+        bool status = false;
+        std::string output;
+    };
 
-			Interpreter();
+    struct ParseResult
+    {
+        bool status = false;
+        std::string output;
+        std::vector<Command::Args> commands;
+    };
 
-			struct Result
-			{
-				bool status = false;
-				std::string output;
-			};
+    // Deprecated immediate API, available in consoleExecutionMode 0 and 2.
+    // Executes one command: semicolons are literal and newlines separate arguments.
+    // Parse, unknown-name and assignment failures are logged and return empty output.
+    // Prefer ConsoleManager::Submit and ProcessQueuedCommands for structured results.
+    [[deprecated("Use ConsoleManager::Submit and ProcessQueuedCommands")]]
+    Result Execute(std::string_view commandLine);
+    // Deprecated compatibility completion wrapper; prefer Complete for structured candidates.
+    [[deprecated("Use Complete for structured completion candidates")]]
+    std::vector<std::string> Suggest(std::string_view commandLine, size_t cursorPosition);
+    CompletionResult Complete(std::string_view commandLine, size_t cursorPosition);
+    // Parses queued/file syntax with semicolon and newline command separators; does not execute or log.
+    static ParseResult Parse(std::string_view commandLine);
+    static std::string EncodeArgument(std::string_view value);
+    // Deprecated: retains texture_cache and the cache after unregister/reset or interpreter destruction.
+    // Existing integrations may use RegisterScopedCommands for interpreter-owned lifetime.
+    [[deprecated("Use RegisterScopedCommands for texture_cache lifetime; use RegisterDeferredCommand for new commands")]]
+    bool RegisterCommands(std::shared_ptr<TextureCache> textureCache);
+    // Existing immediate-lifetime texture_cache helper; no deferred helper is provided.
+    // Registers texture_cache for this interpreter; invalid input or duplicate names return false.
+    bool RegisterScopedCommands(std::shared_ptr<TextureCache> textureCache);
 
-			Result Execute(std::string_view const cmdline);
-
-			// parse incomplete command line & return auto-completion suggestions
-			std::vector<std::string> Suggest(std::string_view const cmdline, size_t cursor_pos);
-
-			bool RegisterCommands(std::shared_ptr<TextureCache> textureCache);
-
-		private:
-
-			std::shared_ptr<TextureCache> m_TextureCache;
-		};
-
-	} // end namespace console
-
-} // end namespace donut::engine
+private:
+    ScopedCommandRegistration m_textureCommand;
+};
+}
+}

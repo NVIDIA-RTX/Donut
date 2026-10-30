@@ -21,10 +21,11 @@
 */
 
 #include <donut/engine/ConsoleInterpreter.h>
-#include <donut/engine/COnsoleObjects.h>
+#include <donut/engine/ConsoleObjects.h>
 #include <donut/core/string_utils.h>
 #include <donut/core/log.h>
 #include <donut/tests/utils.h>
+#include <donut/tests/ConsoleTestUtils.h>
 
 using namespace donut;
 using namespace donut::math;
@@ -109,7 +110,7 @@ void test_variables()
 
 	{
 		auto [s, o] = interpreter.Execute("myint");
-		CHECK(logs.empty() && (s == true) && (o == "55"));
+        CHECK(logs.empty() && (s == true) && (o == "55"));
 	}
 	{
 		auto [s, o] = interpreter.Execute("myint 99");
@@ -117,37 +118,120 @@ void test_variables()
 	}
 	{
 		auto [s, o] = interpreter.Execute("myfloat 0.5");
-		CHECK((logs.size() == 1) && (logs[0].second == "no console object with name 'myfloat' found") && (s == false) && o.empty());
+        CHECK(logs.size() == 1 && logs.front().second == "no console object with name 'myfloat' found");
+        CHECK(!s && o.empty());
 		logs.clear();
 	}
 
 	cvarFloat myfloat("myfloat", "just a random float", -.555f, /*read only*/true);
 	{
 		auto [s, o] = interpreter.Execute("myfloat");
-		CHECK(logs.empty() && (s == true) && (o == "-0.555"));
+        CHECK(logs.empty() && (s == true) && (o == (&myfloat)->GetValueAsString()));
 	}
 	{
 		auto [s, o] = interpreter.Execute("help myfloat");
-		CHECK(logs.empty() && (s == true) && (o == "just a random float"));
+        CHECK(logs.empty() && (s == true) && (o == "just a random float"));
 	}
 	{
 		auto [s, o] = interpreter.Execute("myfloat 1.25"); // attempt to write read-only variable
-		CHECK((logs.size() == 1) && (s == false) && o.empty());
+        CHECK(logs.size() == 1 && !s && o.empty());
 		logs.clear();
 	}
+}
+
+void TestConsoleDiagnostics()
+{
+    logs.clear();
+    console::ConsoleVariable strictInteger("testStrictConsoleInteger", "1", console::ConsoleVariableFlags::Integer);
+    console::ConsoleVariable strictReadOnly("testStrictConsoleReadOnly", "1",
+        console::ConsoleVariableFlags::Integer | console::ConsoleVariableFlags::ReadOnly);
+    console::ConsoleVariable strictReadOnlyBoolean("testStrictConsoleReadOnlyBoolean", "false",
+        console::ConsoleVariableFlags::Boolean | console::ConsoleVariableFlags::ReadOnly);
+    cvarInt legacyInteger("testLegacyConsoleInteger", "Legacy integer.", 1);
+    cvarInt legacyReadOnly("testLegacyConsoleReadOnly", "Legacy read-only integer.", 1, true);
+    cvarBool legacyReadOnlyBoolean("testLegacyConsoleReadOnlyBoolean", "Legacy read-only Boolean.", false, true);
+
+    const std::vector<std::string> invalidCommands = {
+        "testMissingConsoleObject",
+        "testStrictConsoleInteger invalid",
+        "testStrictConsoleReadOnly 2",
+        "testLegacyConsoleInteger invalid",
+        "testLegacyConsoleReadOnly 2",
+        "reset testStrictConsoleReadOnly",
+        "reset testLegacyConsoleReadOnly",
+        "toggle testStrictConsoleReadOnlyBoolean",
+        "toggle testLegacyConsoleReadOnlyBoolean"
+    };
+    for (const auto& command : invalidCommands)
+    {
+        const auto result = donut::tests::ExecuteQueued(command);
+        CHECK(!result.status && !result.output.empty());
+        CHECK(logs.empty());
+    }
+    for (const auto& command : invalidCommands)
+    {
+        CHECK(console::ConsoleManager::Get().Submit(command));
+    }
+    const auto queuedResults = console::ConsoleManager::Get().ProcessQueuedCommands();
+    CHECK(queuedResults.size() == invalidCommands.size());
+    for (const auto& result : queuedResults)
+    {
+        CHECK(!result.status && !result.output.empty());
+    }
+    CHECK(logs.empty());
+    CHECK(strictInteger.GetInteger() == 1 && strictReadOnly.GetInteger() == 1);
+    CHECK(legacyInteger.GetValue() == 1 && legacyReadOnly.GetValue() == 1);
+    CHECK(!strictReadOnlyBoolean.GetBoolean() && !legacyReadOnlyBoolean.GetValue());
+    for (const auto& command : { "testStrictConsoleInteger invalid", "testLegacyConsoleInteger invalid" })
+    {
+        const auto result = donut::tests::ExecuteQueued(command);
+        CHECK(!result.status);
+        CHECK(result.output.find("declared type: integer") != std::string::npos);
+        CHECK(result.output.find("read-only/protected") == std::string::npos);
+        CHECK(logs.empty());
+    }
+    for (const auto& command : { "testStrictConsoleReadOnly 2", "testLegacyConsoleReadOnly 2" })
+    {
+        const auto result = donut::tests::ExecuteQueued(command);
+        CHECK(!result.status);
+        CHECK(result.output.find("read-only/protected") != std::string::npos);
+        CHECK(logs.empty());
+    }
+
+    strictInteger.SetInt2(donut::math::int2(1), console::VariableState::DonutConsole);
+    (&legacyInteger)->SetFloat(2.0f, console::VariableState::DonutConsole);
+    CHECK(logs.empty() && strictInteger.GetInteger() == 1 && legacyInteger.GetValue() == 1);
+    for (auto origin : { console::VariableState::DonutCode, console::VariableState::DonutIni })
+    {
+        CHECK(!strictInteger.SetValueFromString(std::string_view("invalid"), origin));
+        CHECK(logs.size() == 1 && logs.front().first == donut::log::Severity::Error);
+        logs.clear();
+        CHECK(!(&legacyInteger)->SetValueFromString(std::string_view("invalid"), origin));
+        CHECK(logs.size() == 1 && logs.front().first == donut::log::Severity::Error);
+        logs.clear();
+        CHECK(!strictReadOnly.SetValueFromString(std::string_view("2"), origin));
+        CHECK(logs.size() == 1 && logs.front().first == donut::log::Severity::Error);
+        logs.clear();
+        CHECK(!(&legacyReadOnly)->SetValueFromString(std::string_view("2"), origin));
+        CHECK(logs.size() == 1 && logs.front().first == donut::log::Severity::Error);
+        logs.clear();
+    }
 }
 
 int main(int, char** argv)
 {	
 	// catch donut::logs 
-	donut::log::SetCallback([](donut::log::Severity s, char const* msg) -> void {
+	donut::log::SetCallback([](donut::log::Severity s, const char* msg) -> void {
 			logs.push_back({ s, std::string(msg) });
 		});
 
 	try
 	{
+        CHECK(donut::engine::console::ConsoleManager::Get().InitializeProcessingThread());
+        CHECK(console::ConsoleManager::Get().SetExecutionModeDefault(console::ConsoleExecutionMode::Compatibility));
 		test_commands();
 		test_variables();
+        TestConsoleDiagnostics();
 	}
 	catch (const std::runtime_error & err)
 	{

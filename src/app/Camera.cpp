@@ -65,6 +65,23 @@ void FirstPersonCamera::KeyboardUpdate(int key, int scancode, int action, int mo
 void FirstPersonCamera::MousePosUpdate(double xpos, double ypos)
 {
     m_MousePos = { float(xpos), float(ypos) };
+    if (m_mousePositionResynchronizationPending)
+    {
+        m_MousePosPrev = m_MousePos;
+        m_mousePositionResynchronizationPending = false;
+    }
+}
+
+void FirstPersonCamera::CancelInput()
+{
+    m_KeyboardState.fill(false);
+    m_MouseButtonState.fill(false);
+    m_IsDragging = false;
+    m_MouseMotionAccumulator = 0.0f;
+    m_CameraMovePrev = 0.0f;
+    m_CameraMoveDamp = 0.0f;
+    m_MousePosPrev = m_MousePos;
+    m_mousePositionResynchronizationPending = true;
 }
 
 void FirstPersonCamera::MouseButtonUpdate(int button, int action, int mods)
@@ -300,6 +317,20 @@ void ThirdPersonCamera::KeyboardUpdate(int key, int scancode, int action, int mo
 void ThirdPersonCamera::MousePosUpdate(double xpos, double ypos)
 {
     m_MousePos = float2(float(xpos), float(ypos));
+    if (m_mousePositionResynchronizationPending)
+    {
+        m_MousePosPrev = m_MousePos;
+        m_mousePositionResynchronizationPending = false;
+    }
+}
+
+void ThirdPersonCamera::CancelInput()
+{
+    m_KeyboardState.fill(false);
+    m_MouseState = MouseState::Idle;
+    m_DeltaYaw = m_DeltaPitch = m_DeltaDistance = 0.0f;
+    m_MousePosPrev = m_MousePos;
+    m_mousePositionResynchronizationPending = true;
 }
 
 void ThirdPersonCamera::MouseButtonUpdate(int button, int action, int mods)
@@ -646,6 +677,12 @@ bool SwitchableCamera::JoystickUpdate(int axis, float value)
         return true;
     }
     return false;
+}
+
+void SwitchableCamera::CancelInput()
+{
+    m_FirstPerson.CancelInput();
+    m_ThirdPerson.CancelInput();
 }
 
 void SwitchableCamera::Animate(float deltaT)

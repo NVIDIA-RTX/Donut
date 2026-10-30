@@ -45,6 +45,8 @@ SOFTWARE.
 */
 
 #include <donut/app/imgui_renderer.h>
+#include <donut/app/imgui_console.h>
+#include <imgui_internal.h>
 #include <donut/core/vfs/VFS.h>
 
 using namespace donut::vfs;
@@ -63,7 +65,51 @@ ImGui_Renderer::ImGui_Renderer(DeviceManager *devManager)
 
 ImGui_Renderer::~ImGui_Renderer()
 {
+    DetachConsole();
     ImGui::DestroyContext();
+}
+
+void ImGui_Renderer::AttachConsole(std::shared_ptr<ImGui_Console> console)
+{
+    DetachConsole();
+    m_console = std::move(console);
+    if (m_console)
+    {
+        m_console->SetAttached(true);
+    }
+    UpdateConsoleInputCapture();
+}
+
+void ImGui_Renderer::DetachConsole()
+{
+    if (m_console)
+    {
+        m_console->SetAttached(false);
+    }
+    m_console.reset();
+    UpdateConsoleInputCapture();
+}
+
+void ImGui_Renderer::UpdateConsoleInputCapture()
+{
+    const bool captured = m_console && m_console->IsCapturingInput();
+    if (captured != m_consoleInputCaptured)
+    {
+        m_consoleInputCaptured = captured;
+        GetDeviceManager()->CancelInput();
+    }
+}
+
+void ImGui_Renderer::HandleInputCanceled()
+{
+    ImGui::ClearActiveID();
+    ImGui::GetIO().ClearEventsQueue();
+    ImGui::GetIO().ClearInputKeys();
+    ImGui::GetIO().ClearInputMouse();
+    if (m_console)
+    {
+        m_console->HandleInputCanceled();
+    }
 }
 
 // Key conversion function - copied from imgui_impl_glfw.cpp
@@ -254,6 +300,22 @@ std::shared_ptr<RegisteredFont> ImGui_Renderer::CreateFontFromMemoryCompressed(v
 
 bool ImGui_Renderer::KeyboardUpdate(int key, int scancode, int action, int mods)
 {
+    if (m_console)
+    {
+        const auto console = m_console;
+        const bool consumed = console->KeyboardUpdate(key, action, mods);
+        const bool suppressToggleText = console->m_toggleTextSuppressed;
+        UpdateConsoleInputCapture();
+        // Capture transitions cancel input, but the consumed toggle's text still follows its key event.
+        if (m_console == console)
+        {
+            console->m_toggleTextSuppressed = suppressToggleText;
+        }
+        if (consumed)
+        {
+            return true;
+        }
+    }
     auto& io = ImGui::GetIO();
 
     bool keyIsDown;
@@ -264,21 +326,35 @@ bool ImGui_Renderer::KeyboardUpdate(int key, int scancode, int action, int mods)
         keyIsDown = false;
     }
 
-    ImGui_ImplGlfw_UpdateKeyModifiers(io, GetDeviceManager()->GetWindow());
+    if (auto* window = GetDeviceManager()->GetWindow())
+    {
+        ImGui_ImplGlfw_UpdateKeyModifiers(io, window);
+    }
+    else
+    {
+        io.AddKeyEvent(ImGuiMod_Ctrl, (mods & GLFW_MOD_CONTROL) != 0);
+        io.AddKeyEvent(ImGuiMod_Shift, (mods & GLFW_MOD_SHIFT) != 0);
+        io.AddKeyEvent(ImGuiMod_Alt, (mods & GLFW_MOD_ALT) != 0);
+        io.AddKeyEvent(ImGuiMod_Super, (mods & GLFW_MOD_SUPER) != 0);
+    }
 
     ImGuiKey imKey = ImGui_ImplGlfw_KeyToImGuiKey(key);
     io.AddKeyEvent(imKey, keyIsDown);
 
-    return io.WantCaptureKeyboard;
+    return m_consoleInputCaptured || io.WantCaptureKeyboard;
 }
 
 bool ImGui_Renderer::KeyboardCharInput(unsigned int unicode, int mods)
 {
+    if (m_console && m_console->KeyboardCharInput(unicode))
+    {
+        return true;
+    }
     auto& io = ImGui::GetIO();
 
     io.AddInputCharacter(unicode);
 
-    return io.WantCaptureKeyboard;
+    return m_consoleInputCaptured || io.WantCaptureKeyboard;
 }
 
 bool ImGui_Renderer::MousePosUpdate(double xpos, double ypos)
@@ -287,7 +363,7 @@ bool ImGui_Renderer::MousePosUpdate(double xpos, double ypos)
 
     io.AddMousePosEvent(float(xpos), float(ypos));
 
-    return io.WantCaptureMouse;
+    return m_consoleInputCaptured || io.WantCaptureMouse;
 }
 
 bool ImGui_Renderer::MouseScrollUpdate(double xoffset, double yoffset)
@@ -296,7 +372,7 @@ bool ImGui_Renderer::MouseScrollUpdate(double xoffset, double yoffset)
 
     io.AddMouseWheelEvent(float(xoffset), float(yoffset));
 
-    return io.WantCaptureMouse;
+    return m_consoleInputCaptured || io.WantCaptureMouse;
 }
 
 bool ImGui_Renderer::MouseButtonUpdate(int button, int action, int mods)
@@ -308,11 +384,16 @@ bool ImGui_Renderer::MouseButtonUpdate(int button, int action, int mods)
     if (button >= 0 && button < ImGuiMouseButton_COUNT)
         io.AddMouseButtonEvent(button, action == GLFW_PRESS);
 
-    return io.WantCaptureMouse;
+    return m_consoleInputCaptured || io.WantCaptureMouse;
 }
 
 void ImGui_Renderer::Animate(float elapsedTimeSeconds)
 {
+    if (m_console)
+    {
+        m_console->Animate(elapsedTimeSeconds);
+    }
+    UpdateConsoleInputCapture();
     if (!imgui_nvrhi)
         return;
 
@@ -352,9 +433,36 @@ void ImGui_Renderer::Animate(float elapsedTimeSeconds)
     io.DeltaTime = elapsedTimeSeconds;
     io.MouseDrawCursor = false;
 
-    ImGui::NewFrame();
+    BeginInputFrame();
 
     m_imguiFrameOpened = true;
+}
+
+void ImGui_Renderer::BeginInputFrame()
+{
+    if (m_console)
+    {
+        m_console->PrepareInputFrame();
+    }
+    ImGui::NewFrame();
+    // Backend duplicate filtering must see deferred presses before the next input poll.
+    if (m_console)
+    {
+        m_console->RestoreDeferredInputEvents();
+    }
+}
+
+void ImGui_Renderer::BuildUserInterface()
+{
+    ImGui::BeginDisabled(m_consoleInputCaptured);
+    buildUI();
+    ImGui::EndDisabled();
+
+    if (m_console)
+    {
+        m_console->Render();
+    }
+    UpdateConsoleInputCapture();
 }
 
 void ImGui_Renderer::Render(nvrhi::IFramebuffer* framebuffer)
@@ -362,7 +470,7 @@ void ImGui_Renderer::Render(nvrhi::IFramebuffer* framebuffer)
     if (!imgui_nvrhi)
         return;
 
-    buildUI();
+    BuildUserInterface();
 
     ImGui::Render();
     imgui_nvrhi->render(framebuffer);

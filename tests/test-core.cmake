@@ -21,18 +21,36 @@
 
 
 file(GLOB donut_core_tests src/core/test_*.cpp)
+list(APPEND donut_core_tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/TestLogObservers.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/TestDeferredCallbacks.cpp"
+)
 
 foreach(test_src ${donut_core_tests})
 
     get_filename_component(test_name "${test_src}" NAME_WE)
+    if (test_name STREQUAL "TestLogObservers")
+        set(test_name test_log_observers)
+    elseif (test_name STREQUAL "TestDeferredCallbacks")
+        set(test_name test_deferred_callbacks)
+    endif()
     #message(STATUS "Added test ${test_name}")
 
     add_executable("${test_name}" "${test_src}")
     target_link_libraries("${test_name}" donut_core donut_tests_utils)
+    # This target verifies the deprecated synchronous observer contract.
+    if (test_name STREQUAL "test_log_observers")
+        target_compile_options("${test_name}" PRIVATE
+            "$<$<CXX_COMPILER_ID:MSVC>:/wd4996>"
+            "$<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wno-deprecated-declarations>")
+    endif()
 
     add_dependencies(donut_all_tests "${test_name}")
 
-    add_test("${test_name}" "${test_name}")
+    add_test(NAME "${test_name}" COMMAND "${test_name}")
+    if (test_name STREQUAL "test_deferred_callbacks")
+        set_tests_properties("${test_name}" PROPERTIES TIMEOUT 60)
+    endif()
 
     set_property(TARGET "${test_name}" PROPERTY FOLDER "Donut/donut_tests/donut_core_tests")
 

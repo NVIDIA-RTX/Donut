@@ -376,7 +376,8 @@ namespace donut::app
         // these are public in order to be called from the GLFW callback functions
         void WindowCloseCallback() { }
         void WindowIconifyCallback(int iconified) { }
-        void WindowFocusCallback(int focused) { }
+        void WindowFocusCallback(int focused);
+        void CancelInput();
         void WindowRefreshCallback() { }
         void WindowPosCallback(int xpos, int ypos);
         void WindowContentScaleCallback(float scaleX, float scaleY);
@@ -477,6 +478,9 @@ namespace donut::app
         // see http://www.glfw.org/docs/latest/input.html
         // return value is true if the event was consumed by this render pass, false if it should be passed on
         virtual bool KeyboardUpdate(int key, int scancode, int action, int mods) { return false; }
+        virtual void HandleInputCanceled()
+        {
+        }
         virtual bool KeyboardCharInput(unsigned int unicode, int mods) { return false; }
         virtual bool MousePosUpdate(double xpos, double ypos) { return false; }
         virtual bool MouseScrollUpdate(double xoffset, double yoffset) { return false; }

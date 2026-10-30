@@ -900,6 +900,23 @@ void DeviceManager::ToggleFullscreen()
     SetFullscreen(glfwGetWindowMonitor(m_Window) ? nullptr : GetCurrentMonitor());
 }
 
+void DeviceManager::CancelInput()
+{
+    for (auto* renderPass : m_vRenderPasses)
+    {
+        renderPass->HandleInputCanceled();
+    }
+}
+
+void DeviceManager::WindowFocusCallback(int focused)
+{
+    m_windowIsInFocus = focused != 0;
+    if (!focused)
+    {
+        CancelInput();
+    }
+}
+
 void DeviceManager::KeyboardUpdate(int key, int scancode, int action, int mods)
 {
     if (key == -1)
