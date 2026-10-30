@@ -66,6 +66,7 @@ namespace donut::engine
 
 namespace donut::app
 {
+class ImGui_Console;
     class RegisteredFont
     {
     protected:
@@ -128,11 +129,19 @@ namespace donut::app
 
         bool m_supportExplicitDisplayScaling;
         bool m_imguiFrameOpened = false;
+        std::shared_ptr<ImGui_Console> m_console;
+        bool m_consoleInputCaptured = false;
 
     public:
         ImGui_Renderer(DeviceManager *devManager);
         ~ImGui_Renderer();
         bool Init(std::shared_ptr<engine::ShaderFactory> shaderFactory);
+        void AttachConsole(std::shared_ptr<ImGui_Console> console);
+        void DetachConsole();
+        std::shared_ptr<ImGui_Console> GetConsole() const
+        {
+            return m_console;
+        }
 
         // Loads a TTF font from file and registers it with the ImGui_Renderer.
         // To use the font with ImGUI at runtime, call RegisteredFont::GetScaledFont().
@@ -155,6 +164,7 @@ namespace donut::app
         virtual bool MousePosUpdate(double xpos, double ypos) override;
         virtual bool MouseScrollUpdate(double xoffset, double yoffset) override;
         virtual bool MouseButtonUpdate(int button, int action, int mods) override;
+        virtual void HandleInputCanceled() override;
         virtual void Animate(float elapsedTimeSeconds) override;
         virtual void Render(nvrhi::IFramebuffer* framebuffer) override;
         virtual void BackBufferResizing() override;
@@ -163,6 +173,8 @@ namespace donut::app
         virtual bool SupportsDepthBuffer() override { return false; }
 
     protected:
+        void BeginInputFrame();
+        void BuildUserInterface();
         // creates the UI in ImGui, updates internal UI state
         virtual void buildUI(void) = 0;
 
@@ -170,6 +182,7 @@ namespace donut::app
         void DrawScreenCenteredText(const char* text);
         void EndFullScreenWindow();
     private:
+        void UpdateConsoleInputCapture();
         std::shared_ptr<RegisteredFont> CreateFontFromMemoryInternal(void const* pData, size_t size,
             bool compressed, float fontSize);
     };

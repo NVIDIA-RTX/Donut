@@ -20,6 +20,9 @@
 # DEALINGS IN THE SOFTWARE.
 
 
+# DONUT_WITH_UNIT_TESTS can be enabled by a parent that disables BUILD_TESTING.
+enable_testing()
+
 # build small library of common untilities for tests
 
 add_library(donut_tests_utils STATIC src/utils.cpp)

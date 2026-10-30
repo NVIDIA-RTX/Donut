@@ -170,6 +170,46 @@ void test_split()
 	CHECK(tokensv.size() == 2 && tokensv[0] == "1;2" && tokensv[1] == "3");
 }
 
+template <typename T>
+void TestFloatingPointBufferBounds()
+{
+    const std::string primingInput(31, '8');
+    const char boundedInput[] = { '4', '5', '6', '7' };
+    const std::string boundaryInput = std::string(29, '0') + "45";
+    const std::string overlongInput = boundaryInput + "9";
+
+    struct ParseCase
+    {
+        std::string_view input;
+        T expected;
+    };
+    const ParseCase cases[] = {
+        { "45", T(45) },
+        { "0", T(0) },
+        { "-0.5", T(-0.5) },
+        { " \t+2.5\n", T(2.5) },
+        { "2.5f", T(2.5) },
+        { std::string_view(boundedInput, 2), T(45) },
+        { std::string_view("45\00067", 5), T(45) },
+        { boundaryInput, T(45) },
+        { overlongInput, T(45) }
+    };
+    for (const auto& testCase : cases)
+    {
+        // A short token must not inherit digits left by a longer conversion.
+        CHECK(ds::parse<T>(std::string_view(primingInput)).has_value());
+        const auto result = ds::parse<T>(testCase.input);
+        CHECK(result && *result == testCase.expected);
+    }
+
+    const std::string_view emptyInputs[] = { {}, "", " \t\r\n", "+" };
+    for (const auto input : emptyInputs)
+    {
+        CHECK(ds::parse<T>(std::string_view(primingInput)).has_value());
+        CHECK(!ds::parse<T>(input));
+    }
+}
+
 void test_number_parsing()
 {
 	std::string s;
@@ -336,6 +376,8 @@ int main(int, char** argv)
 {
 	try
 	{
+        TestFloatingPointBufferBounds<float>();
+        TestFloatingPointBufferBounds<double>();
 		test_strcasecmp();
 		test_trim();
 		test_tolower();

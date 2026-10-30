@@ -148,6 +148,12 @@ namespace donut::string_utils {
 
 	// upper/lower case conversions
 
+inline char ToLowerAscii(char character)
+{
+    return character >= 'A' && character <= 'Z'
+        ? char(character + ('a' - 'A')) : character;
+}
+
 	inline void tolower(std::string& s)
 	{
 		std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });

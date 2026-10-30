@@ -52,6 +52,9 @@ namespace donut::app
         virtual void JoystickButtonUpdate(int button, bool pressed) { }
         virtual void JoystickUpdate(int axis, float value) { }
         virtual void Animate(float deltaT) { }
+        virtual void CancelInput()
+        {
+        }
         virtual ~BaseCamera() = default;
 
         void SetMoveSpeed(float value) { m_MoveSpeed = value; }
@@ -89,6 +92,7 @@ namespace donut::app
         void MouseButtonUpdate(int button, int action, int mods) override;
         void Animate(float deltaT) override;
         void AnimateSmooth(float deltaT);
+        void CancelInput() override;
 
         void LookAt(dm::float3 cameraPos, dm::float3 cameraTarget, dm::float3 cameraUp = dm::float3{ 0.f, 1.f, 0.f });
         void LookTo(dm::float3 cameraPos, dm::float3 cameraDir, dm::float3 cameraUp = dm::float3{ 0.f, 1.f, 0.f });
@@ -104,6 +108,7 @@ namespace donut::app
         dm::float3 m_CameraMovePrev = 0.f;
         dm::float3 m_CameraMoveDamp = 0.f;
         bool m_IsDragging = false;
+        bool m_mousePositionResynchronizationPending = false;
 
         typedef enum
         {
@@ -176,6 +181,7 @@ namespace donut::app
         void JoystickButtonUpdate(int button, bool pressed) override;
         void JoystickUpdate(int axis, float value) override;
         void Animate(float deltaT) override;
+        void CancelInput() override;
 
         dm::float3 GetTargetPosition() const { return m_TargetPos; }
         void SetTargetPosition(dm::float3 position) { m_TargetPos = position; }
@@ -215,6 +221,7 @@ namespace donut::app
         };
         
         MouseState m_MouseState = MouseState::Idle;
+        bool m_mousePositionResynchronizationPending = false;
 
         dm::float3 m_TargetPos = 0.f;
         float m_Distance = 30.f;
@@ -300,6 +307,7 @@ namespace donut::app
         bool MouseScrollUpdate(double xoffset, double yoffset);
         bool JoystickButtonUpdate(int button, bool pressed);
         bool JoystickUpdate(int axis, float value);
+        void CancelInput();
 
         // Calls 'Animate' on the active user camera.
         // It is necessary to call Animate on the camera once per frame to correctly update its state.

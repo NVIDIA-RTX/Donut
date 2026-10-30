@@ -42,20 +42,20 @@ void test_variable_state()
 	CHECK(stateA.IsInitalized() == false);
 
 	stateA.read_only = true;
-	stateA.cheat = false;
 	stateA.type = VariableType::TYPE_STRING;
-	stateA.setby = VariableState::CONSOLE;
+	stateA.setby = VariableState::DonutConsole;
 	CHECK(stateA.IsInitalized() == true);
 	CHECK(stateA.CanSetValue() == false);
 
-	VariableState stateB(VariableType::TYPE_STRING, VariableState::CONSOLE);
+	VariableState stateB(VariableType::TYPE_STRING, VariableState::DonutConsole);
 	CHECK(stateB.IsInitalized() == true);
 	CHECK(stateB.CanSetValue() == true);
-	CHECK(stateB.setby == console::VariableState::CONSOLE);
+	CHECK(stateB.setby == console::VariableState::DonutConsole);
 	
-	stateB.setby = VariableState::CODE;
-	stateB.cheat = true;
-	CHECK(stateB.CanSetValue(VariableState::CONSOLE) == false);
+	stateB.setby = VariableState::DonutCode;
+    CHECK(stateB.CanSetValue(VariableState::DonutCode) == true);
+    CHECK(stateB.CanSetValue(VariableState::DonutConsole) == true);
+    CHECK(stateB.CanSetValue(VariableState::DonutIni) == true);
 
 	VariableState stateC = stateB;
 	CHECK(stateC != stateA);
@@ -66,8 +66,8 @@ void test_console_variables()
 {
 	console::ResetAll();
 
-	static char const* name = "float3cvar";
-	static char const* description = "The description of float3cvar is very descriptive.";
+	static const char* name = "float3cvar";
+	static const char* description = "The description of float3cvar is very descriptive.";
 	float3 value(.1f, .2f, .3f), 
 		   value2(.4f, .5f, .6f),
 		   value3(.7f, .8f, .9f);
@@ -81,7 +81,7 @@ void test_console_variables()
 
 	console::VariableState state = var.GetState();
 	CHECK(state.IsInitalized()==true);
-	CHECK(state.setby == console::VariableState::CODE);
+	CHECK(state.setby == console::VariableState::DonutCode);
 	CHECK(state.type == console::VariableType::TYPE_FLOAT3);
 	
 	// reference copy
@@ -115,16 +115,19 @@ void test_console_variables()
 
 		// read-only
 		std::pair<donut::log::Severity, std::string> err;
-		donut::log::SetCallback([&](donut::log::Severity s, char const* msg) {
+		donut::log::SetCallback([&](donut::log::Severity s, const char* msg) {
 			err = { s, msg };
 			});
 
 		CHECK(pvar->GetState().read_only == false);
 		pvar->SetReadOnly(true);
 		CHECK(pvar->GetState().read_only == true);
-		pvar->SetFloat3(value2, console::VariableState::CONSOLE);
+		pvar->SetFloat3(value2, console::VariableState::DonutConsole);
 		CHECK(all(pvar->GetFloat3() == value));
-		CHECK((err.first == donut::log::Severity::Error) && (!err.second.empty()))
+        CHECK(err.second.empty());
+        pvar->SetFloat3(value2, console::VariableState::DonutCode);
+        CHECK(all(pvar->GetFloat3() == value));
+        CHECK((err.first == donut::log::Severity::Error) && (!err.second.empty()));
 		pvar->SetReadOnly(false);
 		CHECK(pvar->GetState().read_only == false);
 	}
@@ -145,7 +148,7 @@ void test_console_variables()
 	CHECK(callbackHasRun == true);
 }
 
-static std::string readIniFile(std::filesystem::path const& fpath)
+static std::string readIniFile(const std::filesystem::path& fpath)
 {
 	std::ifstream infile(fpath);
 	std::stringstream str;
@@ -186,7 +189,7 @@ void test_ini()
 
 	// catch donut::logs 
 	std::vector<std::pair<donut::log::Severity, std::string>> errors;
-	donut::log::SetCallback([&](donut::log::Severity s, char const* msg) -> void {
+	donut::log::SetCallback([&](donut::log::Severity s, const char* msg) -> void {
 		errors.push_back({s, std::string(msg)});
 		});
 
@@ -219,9 +222,9 @@ void test_ini()
 	CHECK(fooBool1.GetValue() == true);
 	CHECK((&fooBool1)->GetValueAsString() == "true");
 	CHECK(fooBool1.GetState().IsInitalized() == true);
-	CHECK(fooBool1.GetState().CanSetValue(console::VariableState::CODE) == true);
-	CHECK(fooBool1.GetState().CanSetValue(console::VariableState::INI) == true);
-	CHECK(fooBool1.GetState().CanSetValue(console::VariableState::CONSOLE) == true);
+	CHECK(fooBool1.GetState().CanSetValue(console::VariableState::DonutCode) == true);
+	CHECK(fooBool1.GetState().CanSetValue(console::VariableState::DonutIni) == true);
+	CHECK(fooBool1.GetState().CanSetValue(console::VariableState::DonutConsole) == true);
 	CHECK(strcmp(fooBool1.GetName().c_str(), "fooBool1") == 0);
 	CHECK(strcmp(fooBool1.GetDescription().c_str(), "foo bool var 1") == 0);
 

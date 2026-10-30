@@ -51,6 +51,47 @@ include(FetchContent)
 
 option(DONUT_WITH_NVRHI "Enable NVRHI and related projects" ON)
 
+if (DONUT_WITH_NVRHI)
+    include(CheckCXXSourceCompiles)
+    function(donut_check_float_charconv)
+        # The probe must link even when the parent uses static-library compiler checks.
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        check_cxx_source_compiles([=[
+            #include <charconv>
+            #include <limits>
+            #include <system_error>
+
+            int main(int argumentCount, char**)
+            {
+                using FloatParser = std::from_chars_result (*)(const char*, const char*, float&, std::chars_format);
+                using FloatFormatter = std::to_chars_result (*)(char*, char*, float, std::chars_format, int);
+                // Volatile pointers retain references to both exact overloads in optimized probes.
+                FloatParser volatile parseFloat = &std::from_chars;
+                FloatFormatter volatile formatFloat = &std::to_chars;
+                char buffer[64];
+                const float value = static_cast<float>(argumentCount);
+                const auto formatted = formatFloat(buffer, buffer + sizeof(buffer), value,
+                    std::chars_format::general, std::numeric_limits<float>::max_digits10);
+                if (formatted.ec != std::errc())
+                {
+                    return 1;
+                }
+                float parsed = 0.0f;
+                const auto converted = parseFloat(buffer, formatted.ptr, parsed, std::chars_format::general);
+                return converted.ec != std::errc() || converted.ptr != formatted.ptr || parsed != value;
+            }
+        ]=] DONUT_HAS_FLOAT_CHARCONV)
+        if (NOT DONUT_HAS_FLOAT_CHARCONV)
+            message(FATAL_ERROR
+                "donut_engine requires C++17 float std::from_chars and std::to_chars with general format and precision. "
+                "Select the Visual Studio 2022 MSVC STL, libstdc++ 11 or newer, or libc++ 20 or newer, "
+                "with matching headers and libraries, then configure a fresh build directory. "
+                "The compiler version alone does not guarantee standard-library support.")
+        endif()
+    endfunction()
+    donut_check_float_charconv()
+endif()
+
 cmake_dependent_option(DONUT_WITH_DX11 "Enable the DX11 version of Donut" ON "WIN32" OFF)
 cmake_dependent_option(DONUT_WITH_DX12 "Enable the DX12 version of Donut" ON "WIN32" OFF)
 option(DONUT_WITH_VULKAN "Enable the Vulkan version of Donut" ON)
