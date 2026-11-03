@@ -102,3 +102,35 @@ donut_compile_shaders_all_platforms(
 	BYPRODUCTS_NO_EXT ${byproducts}
     SHADERMAKE_OPTIONS ${shadermake_options}
 )
+
+# Mesh-shader framework shaders (AS/MS stages are not supported by DXBC/DX11)
+
+set(donut_mesh_shader_sources
+	text3d.hlsl
+	../include/donut/shaders/text3d_cb.h
+)
+
+if (DONUT_WITH_DX12 OR DONUT_WITH_VULKAN)
+	if (DONUT_WITH_STATIC_SHADERS)
+		set(mesh_output_dxil ${output_base})
+		set(mesh_output_spirv ${output_base})
+	else()
+		set(mesh_output_dxil ${output_base}/dxil)
+		set(mesh_output_spirv ${output_base}/spirv)
+	endif()
+
+	donut_compile_shaders(
+		TARGET donut_mesh_shaders
+		PROJECT_NAME "Donut Mesh Shaders"
+		CONFIG ${CMAKE_CURRENT_LIST_DIR}/DonutMeshShaders.cfg
+		FOLDER Donut
+		OUTPUT_FORMAT ${output_format}
+		DXIL ${mesh_output_dxil}
+		SPIRV_DXC ${mesh_output_spirv}
+		SOURCES ${donut_mesh_shader_sources}
+		SHADER_MODEL 6_5
+		SHADERMAKE_OPTIONS ${shadermake_options}
+		SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_mesh_shader")
+
+	add_dependencies(donut_shaders donut_mesh_shaders)
+endif()
