@@ -11,7 +11,7 @@ Donut has originated from the VRWorks Multi-Projection SDK and has been improved
 * Windows or Linux (x64 or ARM64)
 * CMake 3.31
 * A C++ 17 compiler (Visual Studio 2022, GCC 11 or Clang 14)
-* FXC for DX11, DXC for DX12, or DXC-SPIR-V for Vulkan
+* A shader compiler (FXC for DX11, DXC for DX12, DXC-SPIR-V for Vulkan - the newer the better)
 
 When `DONUT_WITH_NVRHI` is enabled (the default), `donut_engine` requires the C++17 `float` overloads of `std::from_chars` and `std::to_chars`, including general-format precision. Use the MSVC STL supplied with Visual Studio 2022, [libstdc++ 11 or newer](https://gcc.gnu.org/gcc-11/changes.html#libstdcxx), or [libc++ 20 or newer](https://libcxx.llvm.org/Status/Cxx17.html). Clang's version alone is insufficient: its selected standard-library headers and linked libraries must provide these overloads. CMake verifies this requirement with a compile-and-link check during configuration.
 
@@ -59,7 +59,7 @@ Most interaction with graphics APIs is done through the NVRHI abstraction layer.
 
 * Vulkan 1.2, requires Vulkan headers version 1.2.162 or later; included as a submodule of NVRHI (`DONUT_WITH_VULKAN`)
 * Direct3D 12, requires Windows SDK version 19041 or later (`DONUT_WITH_DX12`)
-* Direct3D 11, uses FXC from the Windows SDK (`DONUT_WITH_DX11`, enabled by default on Windows)
+* Direct3D 11, requires some compatible version of Windows SDK (`DONUT_WITH_DX11`)
 
 Note that NVRHI does not provide any means to create the GAPI devices or windows, that functionality is handled by the `DeviceManager` class and its descendants in `donut_app`.
 
