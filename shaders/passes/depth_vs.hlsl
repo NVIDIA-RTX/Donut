@@ -30,7 +30,7 @@ DECLARE_CBUFFER(DepthPassConstants, g_Depth, DEPTH_BINDING_VIEW_CONSTANTS, DEPTH
 
 DECLARE_PUSH_CONSTANTS(DepthPushConstants, g_Push, DEPTH_BINDING_PUSH_CONSTANTS, DEPTH_SPACE_INPUT);
 
-// Selects the UV decoder template specialization for IA inputs.
+// Floating-point IA variants omit decoding and its push-constant inputs.
 // Keep the decoding default when compiling without an IA permutation define.
 #ifndef DECODE_TEXCOORD
 #define DECODE_TEXCOORD 1
@@ -49,7 +49,11 @@ void input_assembler(
 	float4 worldPos = float4(mul(instanceMatrix, float4(i_pos, 1.0)), 1.0);
 	o_position = mul(worldPos, g_Depth.matWorldToClip);
 
-    o_texCoord = DecodeTexCoord<DECODE_TEXCOORD != 0>(i_texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
+#if DECODE_TEXCOORD
+    o_texCoord = DecodeTexCoord(i_texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
+#else
+    o_texCoord = i_texCoord;
+#endif
 }
 
 // Use a raw buffer on DX11 to avoid adding the StructuredBuffer flag to the instance buffer.

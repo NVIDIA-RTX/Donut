@@ -97,7 +97,7 @@ void GBufferFillPass::Init(ShaderFactory& shaderFactory, const CreateParameters&
 
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_InputLayouts = {};
-    m_InputLayouts[size_t(TexCoordFormat::Float32)] = CreateInputLayout(
+    m_InputLayout = CreateInputLayout(
         m_OptimizedFloatVertexShader != nullptr ? m_OptimizedFloatVertexShader : m_VertexShader, params);
     m_CreateParameters = params;
     m_GeometryShader = CreateGeometryShader(shaderFactory, params);
@@ -240,7 +240,8 @@ nvrhi::GraphicsPipelineHandle GBufferFillPass::CreateGraphicsPipeline(PipelineKe
     const auto& vertexShader = floatingInput ? m_OptimizedFloatVertexShader : m_VertexShader;
     if (size_t(texCoordFormat) >= m_InputLayouts.size())
         return nullptr;
-    auto& inputLayout = m_InputLayouts[size_t(texCoordFormat)];
+    auto& inputLayout = texCoordFormat == TexCoordFormat::Float32
+        ? m_InputLayout : m_InputLayouts[size_t(texCoordFormat)];
 
     if (texCoordFormat != TexCoordFormat::Float32 && !inputLayout)
     {

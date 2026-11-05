@@ -33,7 +33,7 @@ DECLARE_CBUFFER(ForwardShadingViewConstants, g_ForwardView, FORWARD_BINDING_VIEW
 // Version of the vertex shader that uses the hardware Input Assembler to read vertex attributes and transforms.
 DECLARE_PUSH_CONSTANTS(ForwardPushConstants, g_Push, FORWARD_BINDING_PUSH_CONSTANTS, FORWARD_SPACE_INPUT);
 
-// Selects the UV decoder template specialization for IA inputs.
+// Floating-point IA variants omit decoding and its push-constant inputs.
 // Keep the decoding default when compiling without an IA permutation define.
 #ifndef DECODE_TEXCOORD
 #define DECODE_TEXCOORD 1
@@ -59,7 +59,9 @@ void input_assembler(
     float4 worldPos = float4(o_vtx.pos, 1.0);
     o_position = mul(worldPos, g_ForwardView.view.matWorldToClip);
 
-    o_vtx.texCoord = DecodeTexCoord<DECODE_TEXCOORD != 0>(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
+#if DECODE_TEXCOORD
+    o_vtx.texCoord = DecodeTexCoord(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
+#endif
 }
 
 

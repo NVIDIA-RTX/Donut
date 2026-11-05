@@ -32,7 +32,7 @@ DECLARE_CBUFFER(GBufferFillConstants, c_GBuffer, GBUFFER_BINDING_VIEW_CONSTANTS,
 
 DECLARE_PUSH_CONSTANTS(GBufferPushConstants, g_Push, GBUFFER_BINDING_PUSH_CONSTANTS, GBUFFER_SPACE_INPUT);
 
-// Selects the UV decoder template specialization for IA inputs.
+// Floating-point IA variants omit decoding and its push-constant inputs.
 // Keep the decoding default when compiling without an IA permutation define.
 #ifndef DECODE_TEXCOORD
 #define DECODE_TEXCOORD 1
@@ -73,7 +73,9 @@ void input_assembler(
     o_position = mul(viewPos, c_GBuffer.view.matViewToClip);
     o_instance = i_instance;
 
-    o_vtx.texCoord = DecodeTexCoord<DECODE_TEXCOORD != 0>(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
+#if DECODE_TEXCOORD
+    o_vtx.texCoord = DecodeTexCoord(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
+#endif
 }
 
 // Use a raw buffer on DX11 to avoid adding the StructuredBuffer flag to the instance buffer.

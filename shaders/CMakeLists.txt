@@ -104,8 +104,6 @@ donut_compile_shaders_all_platforms(
 	SOURCES ${donut_shaders}
 	BYPRODUCTS_NO_EXT ${byproducts}
     SHADERMAKE_OPTIONS ${shadermake_options}
-    SHADERMAKE_OPTIONS_DXIL "--hlsl2021"
-    SHADERMAKE_OPTIONS_SPIRV "--hlsl2021"
 )
 
 # Mesh-shader framework shaders (AS/MS stages are not supported by DXBC/DX11)

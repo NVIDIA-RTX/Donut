@@ -88,6 +88,8 @@ namespace
     struct InputFactoryChecks
     {
         nvrhi::BindingLayoutHandle createdLayout;
+        nvrhi::InputLayoutHandle initialInputLayout;
+        nvrhi::InputLayoutHandle replacementInputLayout;
         std::unordered_map<const BufferGroup*, nvrhi::BindingSetHandle> createdSets;
         uint32_t layoutCalls = 0;
         bool receivedNonNullBuffers = true;
@@ -97,6 +99,18 @@ namespace
             const auto found = createdSets.find(buffers);
             if (!receivedNonNullBuffers || layoutCalls == 0 || !createdLayout
                 || found == createdSets.end() || !found->second)
+                return false;
+            // Derived passes may replace the legacy FP32 member after base Init.
+            // Check object identity so a stale copy in the layout cache cannot pass.
+            if (initialInputLayout && (!replacementInputLayout || replacementInputLayout == initialInputLayout))
+                return false;
+            const auto* inputLayout = state.pipeline->getDesc().inputLayout.Get();
+            if (buffers->texCoordFormat == TexCoordFormat::Float32 || !initialInputLayout)
+            {
+                if (inputLayout != replacementInputLayout.Get())
+                    return false;
+            }
+            else if (inputLayout == replacementInputLayout.Get())
                 return false;
             bool usesLayout = false;
             for (const auto& layout : state.pipeline->getDesc().bindingLayouts)
@@ -121,6 +135,10 @@ namespace
             auto customParams = params;
             customParams.enableTexCoordOptimizations = false;
             Base::Init(factory, customParams);
+            static_assert(std::is_same_v<decltype(this->m_InputLayout), nvrhi::InputLayoutHandle>);
+            initialInputLayout = this->m_InputLayout;
+            replacementInputLayout = this->CreateInputLayout(this->m_VertexShader, customParams);
+            this->m_InputLayout = replacementInputLayout;
         }
 
     protected:
@@ -715,6 +733,12 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             passed &= genericDepthPass.legacyLayoutCalls == 1;
             passed &= genericDepthPass.float16LayoutCount == (inputAssembler ? 1u : 0u);
             passed &= genericDepthPass.unorm16LayoutCount == (inputAssembler ? 1u : 0u);
+
+            TestInputFactories<TestDepthPass> legacyLayoutDepthPass(device, common);
+            legacyLayoutDepthPass.Init(*factory, genericDepthParams);
+            DepthPass::Context legacyLayoutDepthContext;
+            passed &= fixture.ExercisePass(device, legacyLayoutDepthPass, legacyLayoutDepthContext,
+                inputAssembler ? "Depth IA legacy input layout member" : "Depth raw legacy input layout member");
 
             TestInputFactories<TestForwardPass> genericForwardPass(device, common);
             ForwardShadingPass::CreateParameters genericForwardParams;

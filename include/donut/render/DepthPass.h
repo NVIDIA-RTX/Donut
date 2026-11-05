@@ -104,7 +104,9 @@ namespace donut::render
 
     protected:
         nvrhi::DeviceHandle m_Device;
-        // Indexed by TexCoordFormat to cache layouts for mixed-format scenes.
+        // Retain the legacy FP32 layout member for derived passes.
+        nvrhi::InputLayoutHandle m_InputLayout;
+        // Compact layouts are indexed by TexCoordFormat; the Float32 slot is unused.
         std::array<nvrhi::InputLayoutHandle, size_t(engine::TexCoordFormat::Count)> m_InputLayouts;
         CreateParameters m_CreateParameters;
         // General shader for UV decoding, buffer loads, or custom input behavior.

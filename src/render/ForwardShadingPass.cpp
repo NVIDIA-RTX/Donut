@@ -94,7 +94,7 @@ void ForwardShadingPass::Init(ShaderFactory& shaderFactory, const CreateParamete
 
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_InputLayouts = {};
-    m_InputLayouts[size_t(TexCoordFormat::Float32)] = CreateInputLayout(
+    m_InputLayout = CreateInputLayout(
         m_OptimizedFloatVertexShader != nullptr ? m_OptimizedFloatVertexShader : m_VertexShader, params);
     m_CreateParameters = params;
     m_GeometryShader = CreateGeometryShader(shaderFactory, params);
@@ -269,7 +269,8 @@ nvrhi::GraphicsPipelineHandle ForwardShadingPass::CreateGraphicsPipeline(Forward
     const auto& vertexShader = floatingInput ? m_OptimizedFloatVertexShader : m_VertexShader;
     if (size_t(key.texCoordFormat) >= m_InputLayouts.size())
         return nullptr;
-    auto& inputLayout = m_InputLayouts[size_t(key.texCoordFormat)];
+    auto& inputLayout = key.texCoordFormat == TexCoordFormat::Float32
+        ? m_InputLayout : m_InputLayouts[size_t(key.texCoordFormat)];
 
     if (key.texCoordFormat != TexCoordFormat::Float32 && !inputLayout)
     {
