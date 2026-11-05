@@ -96,10 +96,10 @@ namespace donut::render
             // Using Buffer SRVs is often faster.
             bool useInputAssembler = false;
 
-            // Share IA bindings and omit unused floating-point UV constants.
-            // Disable for custom input shaders/layouts/bindings or shader stages
-            // and draw code that require the full input push constants.
-            bool enableTexCoordOptimizations = true;
+            // Opt in to shared IA bindings and omit unused floating-point UV constants.
+            // Enable only for shaders, layouts, bindings, and draw code that preserve
+            // the stock input contract and do not require the omitted constants.
+            bool enableTexCoordOptimizations = false;
 
             uint32_t stencilWriteMask = 0;
             uint32_t numConstantBufferVersions = 16;

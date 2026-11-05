@@ -132,12 +132,10 @@ namespace
 
         void Init(ShaderFactory& factory, const typename Base::CreateParameters& params) override
         {
-            auto customParams = params;
-            customParams.enableTexCoordOptimizations = false;
-            Base::Init(factory, customParams);
+            Base::Init(factory, params);
             static_assert(std::is_same_v<decltype(this->m_InputLayout), nvrhi::InputLayoutHandle>);
             initialInputLayout = this->m_InputLayout;
-            replacementInputLayout = this->CreateInputLayout(this->m_VertexShader, customParams);
+            replacementInputLayout = this->CreateInputLayout(this->m_VertexShader, params);
             this->m_InputLayout = replacementInputLayout;
         }
 
@@ -186,35 +184,29 @@ namespace
         }
     };
 
-    // Existing applications can override the vertex shader. The stock fast path
-    // must not silently replace their shader or omit its required constants.
-    class LegacyDepthPass : public DepthPass
+    // Existing applications can override the vertex shader without opting into
+    // stock-input optimizations. Verify this with the untouched default flag.
+    template<typename Base>
+    class TestCustomVertexPass : public TestInputFactories<Base>
     {
     public:
-        using DepthPass::DepthPass;
-        void ClearMaterialBindings() { m_MaterialBindings->Clear(); }
-        uint32_t inputBindingCount = 0;
-        bool inputBindingsReceivedBuffers = true;
+        using TestInputFactories<Base>::TestInputFactories;
 
     protected:
-        nvrhi::ShaderHandle CreateVertexShader(ShaderFactory& factory, const CreateParameters& params) override
+        nvrhi::ShaderHandle CreateVertexShader(ShaderFactory& factory,
+            const typename Base::CreateParameters& params) override
         {
-            return params.useInputAssembler
-                ? factory.CreateShader("tests/texcoord_raster.hlsl", "custom_depth", nullptr, nvrhi::ShaderType::Vertex)
-                : DepthPass::CreateVertexShader(factory, params);
-        }
-
-        nvrhi::ShaderHandle CreatePixelShader(ShaderFactory& factory, const CreateParameters&) override
-        {
-            return CreateTestPixelShader(factory, "depth");
-        }
-
-        nvrhi::BindingSetHandle CreateInputBindingSet(const BufferGroup* buffers) override
-        {
-            // Custom factories may use buffer-group data even with the IA path.
-            ++inputBindingCount;
-            inputBindingsReceivedBuffers &= buffers != nullptr;
-            return buffers ? DepthPass::CreateInputBindingSet(buffers) : nullptr;
+            if (!params.useInputAssembler)
+                return Base::CreateVertexShader(factory, params);
+            if constexpr (std::is_base_of_v<DepthPass, Base>)
+                return factory.CreateShader("tests/texcoord_raster.hlsl", "custom_depth", nullptr, nvrhi::ShaderType::Vertex);
+            else
+            {
+                std::vector<ShaderMacro> macros = {
+                    { "CUSTOM_SCENE", std::is_base_of_v<GBufferFillPass, Base> ? "2" : "1" }
+                };
+                return factory.CreateShader("tests/texcoord_raster.hlsl", "custom_scene", &macros, nvrhi::ShaderType::Vertex);
+            }
         }
     };
 
@@ -524,6 +516,25 @@ namespace
                 return {};
         }
 
+        template<typename Base>
+        bool CheckDefaultCustomShader(nvrhi::IDevice* device, ShaderFactory& factory,
+            const std::shared_ptr<CommonRenderPasses>& common, bool inputAssembler, const char* name)
+        {
+            TestCustomVertexPass<Base> pass(device, common);
+            typename Base::CreateParameters params;
+            params.useInputAssembler = inputAssembler;
+            // Do not assign enableTexCoordOptimizations here or in the test adapter.
+            pass.Init(factory, params);
+            typename Base::Context context;
+            const auto unmodifiedExpected = expected;
+            if (inputAssembler)
+                for (size_t group = 0; group < GroupCount; ++group)
+                    expected[group] += float2(0.125f + 0.0625f * draws[group].mesh->vertexOffset, 0.25f);
+            const bool passed = ExercisePass(device, pass, context, name);
+            expected = unmodifiedExpected;
+            return passed;
+        }
+
         template<typename PassType>
         bool CheckReinitialization(nvrhi::IDevice* device, ShaderFactory& factory, PassType& pass,
             GeometryPassContext& context, typename PassType::CreateParameters params, const char* name)
@@ -578,7 +589,8 @@ namespace
             passed &= RenderAndCheck(device, pass, context, (std::string(name) + " manual API").c_str(),
                 prepareLights, true, true, 2, {}, expectSpecializedInput, checkInputBindings);
             // Clear the binding cache inside one RenderView, between two FP32
-            // buffers with the same material and pipeline key. The first draw
+            // buffers with the same material and pipeline key. RenderView must refresh
+            // material bindings on the buffer switch. The first draw
             // retains its original CB; each later draw must use the replacement.
             const auto originalMaterialBuffer = material->materialConstants;
             passed &= RenderAndCheck(device, pass, context, (std::string(name) + " material cache clear").c_str(),
@@ -683,7 +695,8 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
         TestDepthPass depthPass(device, common);
         DepthPass::CreateParameters depthParams;
         depthParams.useInputAssembler = inputAssembler;
-        // These adapters only replace the pixel shader; retain the default UV optimizations.
+        // These adapters only replace the pixel shader; explicitly exercise the stock UV optimizations.
+        depthParams.enableTexCoordOptimizations = true;
         depthPass.Init(*factory, depthParams);
         DepthPass::Context depthContext;
         passed &= fixture.ExercisePass(device, depthPass, depthContext,
@@ -694,6 +707,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
         TestForwardPass forwardPass(device, common);
         ForwardShadingPass::CreateParameters forwardParams;
         forwardParams.useInputAssembler = inputAssembler;
+        forwardParams.enableTexCoordOptimizations = true;
         forwardPass.Init(*factory, forwardParams);
         ForwardShadingPass::Context forwardContext;
         passed &= fixture.ExercisePass(device, forwardPass, forwardContext,
@@ -706,6 +720,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             TestGBufferPass gbufferPass(device, common);
             GBufferFillPass::CreateParameters gbufferParams;
             gbufferParams.useInputAssembler = inputAssembler;
+            gbufferParams.enableTexCoordOptimizations = true;
             gbufferParams.enableMotionVectors = motionVectors;
             gbufferPass.Init(*factory, gbufferParams);
             GBufferFillPass::Context gbufferContext;
@@ -721,7 +736,6 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             TestDepthLayoutPass genericDepthPass(device, common);
             DepthPass::CreateParameters genericDepthParams;
             genericDepthParams.useInputAssembler = inputAssembler;
-            genericDepthParams.enableTexCoordOptimizations = false;
             genericDepthPass.Init(*factory, genericDepthParams);
             // The legacy overload initializes FP32; other formats are created lazily.
             passed &= genericDepthPass.legacyLayoutCalls == 1;
@@ -743,7 +757,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             TestInputFactories<TestForwardPass> genericForwardPass(device, common);
             ForwardShadingPass::CreateParameters genericForwardParams;
             genericForwardParams.useInputAssembler = inputAssembler;
-            // Keep the default enabled: the custom pass must opt out in its Init override.
+            // Leave the optimization flag at its default to exercise legacy factory overrides.
             genericForwardPass.Init(*factory, genericForwardParams);
             ForwardShadingPass::Context genericForwardContext;
             passed &= fixture.ExercisePass(device, genericForwardPass, genericForwardContext,
@@ -754,7 +768,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
                 TestInputFactories<TestGBufferPass> genericGBufferPass(device, common);
                 GBufferFillPass::CreateParameters gbufferParams;
                 gbufferParams.useInputAssembler = inputAssembler;
-                // The custom pass must opt out even with the caller's default parameters.
+                // Keep the default flag for both motion-vector variants.
                 gbufferParams.enableMotionVectors = motionVectors;
                 genericGBufferPass.Init(*factory, gbufferParams);
                 GBufferFillPass::Context genericGBufferContext;
@@ -765,21 +779,12 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             }
         }
 
-        // Custom input hooks explicitly retain full input bindings and draw constants.
-        LegacyDepthPass legacyPass(device, common);
-        DepthPass::CreateParameters legacyParams;
-        legacyParams.useInputAssembler = inputAssembler;
-        legacyParams.enableTexCoordOptimizations = false;
-        legacyPass.Init(*factory, legacyParams);
-        DepthPass::Context legacyContext;
-        const auto unmodifiedExpected = fixture.expected;
-        if (inputAssembler)
-            for (size_t group = 0; group < GroupCount; ++group)
-                fixture.expected[group] += float2(0.125f + 0.0625f * fixture.draws[group].mesh->vertexOffset, 0.25f);
-        passed &= fixture.ExercisePass(device, legacyPass, legacyContext,
-            inputAssembler ? "Custom legacy depth IA shader" : "Custom legacy depth raw shader");
-        passed &= legacyPass.inputBindingCount > 0 && legacyPass.inputBindingsReceivedBuffers;
-        fixture.expected = unmodifiedExpected;
+        passed &= fixture.CheckDefaultCustomShader<TestDepthPass>(device, *factory, common, inputAssembler,
+            inputAssembler ? "Depth default custom IA shader" : "Depth default custom raw shader");
+        passed &= fixture.CheckDefaultCustomShader<TestForwardPass>(device, *factory, common, inputAssembler,
+            inputAssembler ? "Forward default custom IA shader" : "Forward default custom raw shader");
+        passed &= fixture.CheckDefaultCustomShader<TestGBufferPass>(device, *factory, common, inputAssembler,
+            inputAssembler ? "GBuffer default custom IA shader" : "GBuffer default custom raw shader");
     }
     device->waitForIdle();
     return passed;

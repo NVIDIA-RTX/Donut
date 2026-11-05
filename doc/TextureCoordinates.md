@@ -45,16 +45,19 @@ Decode ranges are available through `BufferGroup::texCoordDecodeRanges` and `get
 
 Depth, Forward, and GBuffer passes support all formats through input-assembler and buffer-load paths; Material ID inherits GBuffer's buffer-load support. FXC/DX11 remains supported without HLSL 2021 templates.
 
-`CreateParameters::enableTexCoordOptimizations` defaults to `true`. Input-assembler FP32/FP16 draws use `DECODE_TEXCOORD=0`, omitting decode constants; UNORM16 uses `DECODE_TEXCOORD=1`. Optimizations also share input bindings and cache unchanged UNORM constants within `RenderView`. Buffer-load and direct pass calls retain their required per-draw constants.
-
-Custom vertex shaders, input layouts, binding factories, or draw code consuming input push constants must disable optimizations unless they preserve the stock input contract:
+`CreateParameters::enableTexCoordOptimizations` defaults to `false`, preserving custom input shaders, layouts, bindings, and full per-draw constants. Stock-compatible input-assembler passes can opt in:
 
 ```cpp
-MyDepthPass::CreateParameters params;
-params.enableTexCoordOptimizations = false;
+donut::render::DepthPass::CreateParameters params;
+params.useInputAssembler = true;
+params.enableTexCoordOptimizations = true;
 ```
 
-A subclass can enforce this in `Init` before calling the base implementation. Incompatible overrides are not detected automatically. Both settings support all UV formats; disabling optimizations preserves virtual input factories and full per-draw constants. Compatible pixel-shader overrides may keep optimizations enabled. Custom shader loaders using the stock `input_assembler` entry must include the `DECODE_TEXCOORD` permutation.
+With optimizations enabled, FP32/FP16 IA draws use `DECODE_TEXCOORD=0` and omit decode constants; UNORM16 uses `DECODE_TEXCOORD=1`. This also shares input bindings and caches unchanged UNORM constants within `RenderView`. Buffer-load and direct pass calls retain their required per-draw constants. Both settings support all UV formats.
+
+Custom input shaders, layouts, binding factories, or draw code consuming input push constants must leave optimizations disabled unless they preserve the stock input contract; incompatible overrides are not detected automatically. Compatible pixel-shader overrides may opt in. Custom shader loaders using the stock `input_assembler` entry must include the `DECODE_TEXCOORD` permutation.
+
+`RenderView` reruns `SetupMaterial` when the material or buffer group changes, selecting the current format's pipeline and input bindings even when adjacent meshes share a material.
 
 Override `CreateInputLayout(vertexShader, params, texCoordFormat)` for format-specific layouts. The original two-argument overload and protected `m_InputLayout` remain available for FP32; assign the member before pipeline creation. Compact formats use separate cached layouts. UNORM16 input-assembler values are already normalized; apply scale and offset once with `DecodeTexCoord`.
 

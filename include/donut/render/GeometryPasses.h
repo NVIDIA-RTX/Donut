@@ -71,6 +71,9 @@ namespace donut::render
     public:
         [[nodiscard]] virtual engine::ViewType::Enum GetSupportedViewTypes() const = 0;
         virtual void SetupView(GeometryPassContext& context, nvrhi::ICommandList* commandList, const engine::IView* view, const engine::IView* viewPrev) = 0;
+        // RenderView calls this after material, cull-mode, or buffer-group changes.
+        // Changed buffers have already been passed to SetupInputBuffers; the material
+        // may be unchanged, but the pipeline and bindings must match the current buffers.
         virtual bool SetupMaterial(GeometryPassContext& context, const engine::Material* material, nvrhi::RasterCullMode cullMode, nvrhi::GraphicsState& state) = 0;
         virtual void SetupInputBuffers(GeometryPassContext& context, const engine::BufferGroup* buffers, nvrhi::GraphicsState& state) = 0;
         virtual void SetPushConstants(GeometryPassContext& context, nvrhi::ICommandList* commandList, nvrhi::GraphicsState& state, nvrhi::DrawArguments& args) = 0;
