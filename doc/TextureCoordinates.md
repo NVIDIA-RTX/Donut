@@ -1,37 +1,34 @@
 # Texture coordinate storage
 
-Donut supports `TexCoordFormat::Float32` (the default), `TexCoordFormat::Float16`, and `TexCoordFormat::Unorm16` for GPU texture coordinates. `Float16` stores each component as an IEEE half float. `Unorm16` automatically normalizes source UV bounds, stores two unsigned normalized 16-bit components, and reconstructs the original UVs with generated FP32 scale and offset. Shader interpolation and material evaluation still use `float2`.
+Donut supports FP32 (default), FP16, and bounds-normalized UNORM16 texture coordinates on DX11, DX12, and Vulkan. Both 16-bit formats halve the vertex UV payload; shaders still use `float2`.
 
-To use normalized UNORM16 for subsequent scene imports, set the default before loading:
+| `TexCoordFormat` | Bytes per UV pair | Input assembler format | Decode metadata |
+| --- | ---: | --- | --- |
+| `Float32` | 8 | `RG32_FLOAT` | None |
+| `Float16` | 4 | `RG16_FLOAT` | None |
+| `Unorm16` | 4 | `RG16_UNORM` | FP32 scale and offset, 16 bytes per UV set |
+
+## Configuration
+
+Set the format before importing a scene, including with `LoadWithThreadPool`:
 
 ```cpp
 scene.SetDefaultTexCoordFormat(donut::engine::TexCoordFormat::Unorm16);
 scene.Load("scene.json");
 ```
 
-This also applies to `LoadWithThreadPool`. Changing the default does not convert existing buffer groups. To override an imported or manually created group, assign its format before its first GPU upload through `FinishedLoading`, `RefreshBuffers`, or `Refresh`:
+This affects subsequent imports; existing groups and queued loads retain their selected format. Direct importer users can pass the format to `GltfImporter(fs, sceneTypeFactory, texCoordFormat)`; omission keeps FP32. This storage policy is independent of the glTF accessor encoding.
 
-```cpp
-mesh->buffers->texCoordFormat = donut::engine::TexCoordFormat::Float32;
-```
+For a per-group override, set `mesh->buffers->texCoordFormat` before the first GPU upload through `FinishedLoading`, `RefreshBuffers`, or `Refresh`. Do not change it after vertex-buffer creation. All meshes and both UV streams in a `BufferGroup` share the format. CPU UV arrays remain `float2`; upload packs them, and skinned buffers inherit the actual format and decode metadata.
 
-All meshes sharing a `BufferGroup` share this setting. Both UV streams use the same format. CPU-side `texcoord1Data` and `texcoord2Data` remain `std::vector<dm::float2>`; packing happens during upload. Do not change `texCoordFormat` after the vertex buffer has been created.
+## Precision and bounds
 
-The requested format is a GPU storage policy, independent of the glTF accessor encoding. Direct importer users can select it with `GltfImporter(fs, sceneTypeFactory, texCoordFormat)`; omitting the format keeps FP32. The importer configuration is immutable. `SetDefaultTexCoordFormat` replaces the scene's importer, and queued model loads retain the importer selected when they were submitted.
+- **FP16:** supports negative and tiled UVs, with less fractional precision at large magnitudes. Nonfinite values or magnitudes above 65504 cause the entire group to fall back to FP32.
+- **UNORM16:** normalizes each UV set's bounds automatically; source UVs need not fit in `[0,1]`. Nonfinite values or bounds that cannot be represented safely cause the entire group to fall back to FP32.
 
-| GPU format | Bytes per UV pair | Input assembler format | Decode metadata |
-| --- | ---: | --- | --- |
-| `Float32` | 8 | `RG32_FLOAT` | None |
-| `Float16` | 4 | `RG16_FLOAT` | None |
-| `Unorm16` | 4 | `RG16_UNORM` | FP32 U/V scale and offset, 16 bytes per UV set |
+Inspect `texCoordFormat` after upload for the actual format. Fallback checks do not enforce visual quality; retain FP32 where texture detail or alpha-tested edges require it.
 
-Both 16-bit formats halve the vertex UV payload. Each attribute range remains aligned to 16 bytes, so total allocation savings depend on vertex count and the other attributes. Use `BufferGroup::getTexCoordStride()` for CPU offset calculations. Skinned buffers inherit the prototype's actual format and decode metadata, and skinning copies the stored UV bits unchanged.
-
-For FP16, a nonfinite component or a component with absolute value greater than 65504 causes upload to log a warning and fall back to FP32 for the entire group. This range check does not guarantee sufficient precision: negative and tiled UVs are supported, but large UV magnitudes retain less fractional detail.
-
-## Automatic UNORM16 bounds
-
-The same source asset can use any format; no additional authored UV transforms or asset metadata are required. During upload, Donut computes each UV set's minimum and range, then packs each component as follows:
+UNORM16 encodes each component as:
 
 ```text
 scale = maximumUV - minimumUV
@@ -40,47 +37,30 @@ packedUV = round(clamp((sourceUV - offset) / scale, 0, 1) * 65535)
 decodedUV = (packedUV / 65535) * scale + offset
 ```
 
-A zero-width axis uses scale zero and packed value zero, reconstructing its constant offset without division by zero. Negative, tiled, and large-offset UVs do not need to fit into `[0,1]` in the asset. For example, U bounds `[3000,3002]` produce scale `2` and offset `3000`; only the packed coordinates occupy `[0,1]`.
+Zero-width axes use zero scale and packed value, reconstructing the constant offset. Bounds are per mesh vertex range and UV set; overlapping ranges share merged bounds. Outliers reduce precision within a range. Ideal quantization error is at most `scale / (2 * 65535)`, plus FP32 reconstruction rounding.
 
-Bounds are computed independently per mesh vertex range and UV set. Disjoint meshes sharing one `BufferGroup` retain separate bounds. Meshes with overlapping vertex ranges share merged bounds so each stored vertex has a consistent decode. Unreferenced vertices receive separate ranges. `BufferGroup::texCoordDecodeRanges` retains the generated ranges, and `getTexCoordDecodeRange(vertexIndex)` looks them up using a buffer-relative vertex index. Skinned buffers rebase these ranges to their copied vertices.
+Decode ranges are available through `BufferGroup::texCoordDecodeRanges` and `getTexCoordDecodeRange(vertexIndex)`, using buffer-relative indices. Use `getTexCoordStride()` for CPU offsets. Total memory savings also depend on 16-byte attribute alignment and decode metadata: each `GeometryData` record gains 32 bytes for the two UV sets.
 
-Buffer preparation also assigns each geometry a decode-range index hint. The hinted lookup checks the index and vertex containment against the current, sorted, non-overlapping ranges before using it, and falls back to the general lookup on a mismatch. It reads live scale/offset values, so rebuilding or editing decode metadata cannot leave stale copied values in the hint. Manually created geometry can leave the hint unset.
+## Rendering and custom passes
 
-The FP32 scale and offset are shared metadata, not part of each vertex. `GeometryData` contains a `float4` for each UV set (`scale.xy`, `offset.zw`), adding 32 bytes to each geometry record. The raster passes pass the first UV set's decode in draw constants. Thus actual memory savings include this metadata overhead as well as vertex-buffer alignment.
+Depth, Forward, and GBuffer passes support all formats through input-assembler and buffer-load paths; Material ID inherits GBuffer's buffer-load support. FXC/DX11 remains supported without HLSL 2021 templates.
 
-UNORM16 falls back to FP32 for the entire group if either stream contains nonfinite values or finite FP32 decode bounds cannot be represented safely. Inspect `texCoordFormat` after upload for the actual format. Outliers enlarge the bounds and reduce precision for other vertices in the same range. The ideal per-component quantization error is at most `scale / (2 * 65535)`, plus FP32 reconstruction rounding; large offsets still face ordinary FP32 precision limits. There is no automatic visual-quality threshold. Keep groups in FP32 when texture detail or alpha-tested edges require it.
+`CreateParameters::enableTexCoordOptimizations` defaults to `true`. Input-assembler FP32/FP16 draws use `DECODE_TEXCOORD=0`, omitting decode constants; UNORM16 uses `DECODE_TEXCOORD=1`. Optimizations also share input bindings and cache unchanged UNORM constants within `RenderView`. Buffer-load and direct pass calls retain their required per-draw constants.
 
-## Renderer and application integration
-
-Donut's depth, forward, and GBuffer passes support all three formats through input assembler and buffer-load paths. The material ID pass inherits the GBuffer buffer-load support. Pass subclasses can override `CreateInputLayout(vertexShader, params, texCoordFormat)` to supply matching layouts for each format. The original two-argument overload and protected `m_InputLayout` member remain available for existing FP32 implementations. Assigning `m_InputLayout` before pipeline creation updates the FP32 layout; FP16 and UNORM16 use their separate cached layouts. UNORM16 input assembler attributes already arrive as normalized floats; apply the generated scale and offset once with `DecodeTexCoord`.
-
-By default, raster passes select the `DECODE_TEXCOORD=0` variant of `input_assembler` for FP32/FP16 inputs, avoiding decode constants and per-draw push updates. UNORM16 uses `DECODE_TEXCOORD=1` and keeps its decode constants. The define controls whether the input-assembler entry point calls the shared `DecodeTexCoord` helper; disabled decoding is removed by the preprocessor without introducing a runtime branch. Buffer-load paths always call the helper. `RenderView` can reuse unchanged UNORM constants between draws, invalidating them after every graphics-state change and at each recording scope boundary. Direct callers of the pass methods remain uncached and do not need cache-management notifications. Buffer-load rendering still supplies its full per-draw constants.
-
-The texture-coordinate helpers and stock shaders support FXC/DX11 as well as DXC/DX12 and Vulkan, without requiring HLSL 2021 templates. `DONUT_WITH_DX11` defaults to `ON` on Windows.
-
-`DepthPass`, `ForwardShadingPass`, and `GBufferFillPass` are ordinary classes. Their `CreateParameters::enableTexCoordOptimizations` setting defaults to `true`. With input-assembler rendering, this enables the floating-point shader variant, shared input binding sets, and UNORM constant caching. This initialization setting does not select a mesh's UV format; both enabled and disabled modes support FP32, FP16, and UNORM16. Buffer-load rendering keeps its full constants and per-buffer bindings.
-
-Custom vertex shaders, input layouts, or input binding factories must set `enableTexCoordOptimizations = false` unless they preserve all of the built-in input assumptions. Disable it as well if another shader stage or custom draw code consumes the input push constants. The disabled path retains the existing virtual input factories, passes actual buffer groups to binding-set factories on cache misses, and writes the full input constants for every draw. Compatible pixel-shader customization can keep the optimizations enabled. Donut does not automatically detect incompatible overrides; this is an explicit initialization contract.
+Custom vertex shaders, input layouts, binding factories, or draw code consuming input push constants must disable optimizations unless they preserve the stock input contract:
 
 ```cpp
-class MyDepthPass : public donut::render::DepthPass
-{
-public:
-    using DepthPass::DepthPass;
-
-protected:
-    nvrhi::BindingSetHandle CreateInputBindingSet(
-        const donut::engine::BufferGroup* buffers) override;
-};
-
 MyDepthPass::CreateParameters params;
 params.enableTexCoordOptimizations = false;
-MyDepthPass::Context context;
 ```
 
-A custom pass can enforce this setting in its `Init` override before calling the base implementation. No separate Custom pass class or C++ policy template is required. The optimized shader's availability selects the fast path; if it cannot load, the pass uses the generic input path. Reinitialization clears cached pipelines and input bindings so changing the setting does not reuse incompatible objects. Custom shader loaders selecting the built-in `input_assembler` entry must include the `DECODE_TEXCOORD` permutation alongside any other shader defines.
+A subclass can enforce this in `Init` before calling the base implementation. Incompatible overrides are not detected automatically. Both settings support all UV formats; disabling optimizations preserves virtual input factories and full per-draw constants. Compatible pixel-shader overrides may keep optimizations enabled. Custom shader loaders using the stock `input_assembler` entry must include the `DECODE_TEXCOORD` permutation.
 
-Application-specific ray tracing shaders and custom vertex-buffer readers require a separate migration before enabling a 16-bit format. `GeometryData::texCoordFormat` records the actual encoding (`0` for FP32, `1` for FP16, `2` for UNORM16). Include `donut/shaders/bindless.h` and use its shared geometry loader after checking for absent attributes:
+Override `CreateInputLayout(vertexShader, params, texCoordFormat)` for format-specific layouts. The original two-argument overload and protected `m_InputLayout` remain available for FP32; assign the member before pipeline creation. Compact formats use separate cached layouts. UNORM16 input-assembler values are already normalized; apply scale and offset once with `DecodeTexCoord`.
+
+## Custom shader migration
+
+Update application ray tracing shaders and custom vertex-buffer readers before enabling 16-bit storage. `GeometryData::texCoordFormat` identifies FP32 (`0`), FP16 (`1`), or UNORM16 (`2`). Include `donut/shaders/bindless.h` and guard absent attributes:
 
 ```hlsl
 float2 LoadGeometryUV(ByteAddressBuffer vertexBuffer, GeometryData geometry, uint vertexIndex)
@@ -91,23 +71,21 @@ float2 LoadGeometryUV(ByteAddressBuffer vertexBuffer, GeometryData geometry, uin
 }
 ```
 
-Here `vertexBuffer` is the buffer selected by `geometry.vertexBufferIndex`, and `vertexIndex` is relative to the geometry: its byte offset already includes mesh and geometry offsets. Pass `1` as the final argument for the second UV set, guarding `texCoord2Offset` in the same way. Alternatively, call `LoadTexCoord(buffer, offset, vertexIndex, format, scaleBias)` after checking that the offset is not `~0u`. The older four-argument `LoadTexCoord` returns normalized `[0,1]` coordinates for UNORM16 and therefore is insufficient to reconstruct source UVs. Use `GetTexCoordStride(geometry.texCoordFormat)` for other shader offset calculations. The legacy `c_SizeOfTexcoord` name is preserved at 8 bytes per FP32 UV pair; `c_SizeOfTexcoord16` is 4 bytes per FP16 or UNORM16 UV pair.
+Select the buffer using `geometry.vertexBufferIndex`; `vertexIndex` is geometry-relative because the stored byte offset already includes mesh and geometry offsets. For the second UV set, guard `texCoord2Offset` and pass `1` as the last argument.
 
-The decode is affine, so it can be applied before interpolation or after barycentric interpolation when all vertices share a decode range. UV-dependent material operations must use decoded coordinates. When using explicit gradients computed from packed coordinates, multiply those gradients by the decode scale.
+Alternatively, use `LoadTexCoord(buffer, offset, vertexIndex, format, scaleBias)`; its older four-argument overload leaves UNORM16 values normalized. Use `GetTexCoordStride(format)` for shader offsets instead of the legacy 8-byte `c_SizeOfTexcoord`. Material operations require decoded UVs; scale explicit gradients from packed UVs by the decode scale.
 
-Rebuild Donut and application shader binaries together. Relative to the original FP32-only implementation, `GeometryData` grows from 64 to 96 bytes, and the depth, forward, and GBuffer decode push-constant structures are now 48 bytes. The optimized floating-point IA shaders do not consume these constants. The geometry and decode ABI changes also affect applications that keep using FP32; stale compiled shaders and hard-coded structure strides are incompatible. The storage paths use ordinary 32-bit shader operations for decoding and do not require native 16-bit shader arithmetic.
+**Rebuild Donut and application shaders together, including FP32-only applications.** `GeometryData` grows from 64 to 96 bytes, and Depth/Forward/GBuffer push-constant structures grow to 48 bytes. Update hard-coded strides and layouts. Decoding uses ordinary 32-bit operations and needs no native 16-bit shader arithmetic.
 
 ## Tests
 
-With `DONUT_WITH_UNIT_TESTS=ON`, build `donut_shaders` and `donut_all_tests`. `test_texcoords` runs CPU layout checks by default. Supply the compiled shader directories to run the GPU tests:
+Enable `DONUT_WITH_UNIT_TESTS` and build `donut_shaders` and `donut_all_tests`. `test_texcoords` runs CPU checks by default; raster tests require GPU arguments:
 
 ```text
-test_texcoords -dx12 --gpu <Donut shaders>/dxil
-test_texcoord_raster -dx12 --gpu <Donut shaders>/dxil --test-shaders <Donut test build>/shaders/dxil
+test_texcoords -dx11 --gpu <Donut shaders>/dxbc --debug-runtime
+test_texcoord_raster -dx11 --gpu <Donut shaders>/dxbc --test-shaders <Donut test build>/shaders/dxbc --debug-runtime
 ```
 
-Use `-dx11` and `dxbc` for DX11, or `-vk` and `spirv` for Vulkan. GPU tests require a device for the requested API and enable NVRHI validation. Add `--debug-runtime` to request the API's native validation runtime; on Vulkan this also requires and verifies an active `VK_LAYER_KHRONOS_validation` layer. Tests fail on logged errors, including resource teardown errors. Since the device manager's legacy Vulkan debug-report callback logs errors as warnings, the test logger also fails on unclassified messages from that callback. Only its exact known unused-vertex-attribute warning at location 1 is accepted. The debug-utils callback preserves severity and needs no such classification. All messages are printed; `test_gpu_log` checks this classification without a GPU. For the full native Vulkan raster suite, set `VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT=false` in the test process environment. This keeps all repeated warnings visible and prevents the validation layer from changing their text when its duplicate-message limit is reached.
+For DX12 use `-dx12`/`dxil`; for Vulkan use `-vk`/`spirv`. GPU tests enable NVRHI validation; `--debug-runtime` additionally enables native validation. Vulkan native validation requires `VK_LAYER_KHRONOS_validation`; set `VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT=false` for the full raster suite. Tests fail on logged errors, including teardown errors.
 
-The raster test compiles and exercises pass subclasses with custom input and pixel shaders, both input-layout overloads, and input binding factories. It also checks a custom pass that disables UV optimizations in its `Init` override, so callers can use the default creation parameters safely.
-
-The upload test checks all three formats, both UV streams, odd counts, large offsets, negative/tiled coordinates, zero-width bounds, shared/overlapping mesh ranges, FP32 fallback, and skinning. CPU checks cover missing/stale hints and live metadata changes. The raster test checks enabled and disabled texture-coordinate optimizations through input-assembler and buffer-load rendering across depth, forward, and GBuffer passes: mixed formats, changing/equal decode values, state resets, repeated views and command lists, and manual pass callers. It checks actual pipeline push-constant bindings and a custom Depth vertex shader and input binding factory. Custom Forward and GBuffer tests verify that overridden factories receive real buffer groups and that draws use the returned binding layouts and sets. It also observes material constants across buffer switches, compatible framebuffer changes, and a material-cache clear within a view. GBuffer checks UV output with both motion-vector variants. Focused lifecycle cases render after binding-cache resets and after reinitialization with the optimizations disabled and enabled again. Without GPU arguments, CTest marks the raster test as skipped.
+Coverage includes all formats, both UV streams, fallback, shared/overlapping ranges, skinning, IA/buffer-load rendering, custom passes, cache resets, and reinitialization. CTest skips the raster test without GPU arguments.
