@@ -8,6 +8,14 @@
 
 namespace donut::render::detail
 {
+    // Shader selection and omission of input bindings/constants must agree.
+    // Additional formats retain the generic path until explicitly supported here.
+    inline bool CanUseStockFloatInputAssembler(nvrhi::IShader* stockVertexShader, engine::TexCoordFormat format)
+    {
+        return stockVertexShader != nullptr
+            && (format == engine::TexCoordFormat::Float32 || format == engine::TexCoordFormat::Float16);
+    }
+
     inline math::float4 GetTexCoordScaleBias(engine::TexCoordFormat format,
         const engine::BufferGroup* buffers, const engine::MeshGeometry* geometry, uint32_t vertex)
     {

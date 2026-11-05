@@ -84,7 +84,7 @@ void ForwardShadingPass::Init(ShaderFactory& shaderFactory, const CreateParamete
     m_Pipelines.clear();
     m_ShadingBindingSets.clear();
 
-    if (params.enableTexCoordOptimizations && m_UseInputAssembler)
+    if (params.useStockInputAssemblerSpecializations && m_UseInputAssembler)
     {
         std::vector<ShaderMacro> macros = { { "DECODE_TEXCOORD", "0" } };
         // A missing optimized shader leaves the generic input path available.
@@ -95,7 +95,8 @@ void ForwardShadingPass::Init(ShaderFactory& shaderFactory, const CreateParamete
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_InputLayouts = {};
     m_InputLayout = CreateInputLayout(
-        m_OptimizedFloatVertexShader != nullptr ? m_OptimizedFloatVertexShader : m_VertexShader, params);
+        detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, TexCoordFormat::Float32)
+            ? m_OptimizedFloatVertexShader : m_VertexShader, params);
     m_CreateParameters = params;
     m_GeometryShader = CreateGeometryShader(shaderFactory, params);
     m_PixelShader = CreatePixelShader(shaderFactory, params, false);
@@ -265,8 +266,8 @@ nvrhi::BindingSetHandle ForwardShadingPass::CreateShadingBindingSet(nvrhi::IText
 nvrhi::GraphicsPipelineHandle ForwardShadingPass::CreateGraphicsPipeline(ForwardShadingPassPipelineKey const& key,
     nvrhi::FramebufferInfo const& framebufferInfo)
 {
-    const bool floatingInput = m_OptimizedFloatVertexShader != nullptr && key.texCoordFormat != TexCoordFormat::Unorm16;
-    const auto& vertexShader = floatingInput ? m_OptimizedFloatVertexShader : m_VertexShader;
+    const bool useStockFloatShader = detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, key.texCoordFormat);
+    const auto& vertexShader = useStockFloatShader ? m_OptimizedFloatVertexShader : m_VertexShader;
     if (size_t(key.texCoordFormat) >= m_InputLayouts.size())
         return nullptr;
     auto& inputLayout = key.texCoordFormat == TexCoordFormat::Float32
@@ -288,7 +289,7 @@ nvrhi::GraphicsPipelineHandle ForwardShadingPass::CreateGraphicsPipeline(Forward
     pipelineDesc.renderState.blendState.alphaToCoverageEnable = false;
     pipelineDesc.shadingRateState = key.shadingRateState;
     pipelineDesc.bindingLayouts = { m_MaterialBindings->GetLayout(), m_ViewBindingLayout, m_ShadingBindingLayout };
-    if (!floatingInput)
+    if (!useStockFloatShader)
         pipelineDesc.bindingLayouts.push_back(m_InputBindingLayout);
 
     bool const framebufferUsesMSAA = framebufferInfo.sampleCount > 1;
@@ -612,9 +613,11 @@ nvrhi::BindingSetHandle ForwardShadingPass::CreateInputBindingSet(const BufferGr
 
 nvrhi::BindingSetHandle ForwardShadingPass::GetOrCreateInputBindingSet(const BufferGroup* bufferGroup)
 {
-    // nullptr means the optimized FP32/FP16 path needs no additional input binding.
-    if (m_OptimizedFloatVertexShader)
-        return bufferGroup->texCoordFormat == TexCoordFormat::Unorm16 ? m_UnormInputBindingSet : nullptr;
+    // nullptr means the stock FP32/FP16 specialization needs no additional input binding.
+    if (detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, bufferGroup->texCoordFormat))
+        return nullptr;
+    if (m_OptimizedFloatVertexShader && bufferGroup->texCoordFormat == TexCoordFormat::Unorm16)
+        return m_UnormInputBindingSet;
 
     auto it = m_InputBindingSets.find(bufferGroup);
     if (it == m_InputBindingSets.end())
@@ -633,10 +636,10 @@ void ForwardShadingPass::SetPushConstants(
     nvrhi::DrawArguments& args)
 {
     auto& context = static_cast<Context&>(abstractContext);
-    if (m_OptimizedFloatVertexShader)
+    if (detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, context.texCoordFormat))
+        return;
+    if (m_OptimizedFloatVertexShader && context.texCoordFormat == TexCoordFormat::Unorm16)
     {
-        if (context.texCoordFormat != TexCoordFormat::Unorm16)
-            return;
         ForwardPushConstants constants = {};
         constants.texCoordFormat = uint32_t(TexCoordFormat::Unorm16);
         constants.texCoordScaleBias = detail::GetTexCoordScaleBias(

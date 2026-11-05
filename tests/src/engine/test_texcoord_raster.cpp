@@ -438,8 +438,9 @@ namespace
                             if (const auto* desc = layout->getDesc())
                                 for (const auto& binding : desc->bindings)
                                     hasPushConstants |= binding.type == nvrhi::ResourceType::PushConstants;
-                        const bool expectPushConstants = !expectSpecializedInput
-                            || item.buffers->texCoordFormat == TexCoordFormat::Unorm16;
+                        const bool floatingPointInput = item.buffers->texCoordFormat == TexCoordFormat::Float32
+                            || item.buffers->texCoordFormat == TexCoordFormat::Float16;
+                        const bool expectPushConstants = !expectSpecializedInput || !floatingPointInput;
                         if (hasPushConstants != expectPushConstants)
                             std::fprintf(stderr, "%s format %u: expected push constants %u, got %u\n", name,
                                 unsigned(item.buffers->texCoordFormat), unsigned(expectPushConstants), unsigned(hasPushConstants));
@@ -523,7 +524,7 @@ namespace
             TestCustomVertexPass<Base> pass(device, common);
             typename Base::CreateParameters params;
             params.useInputAssembler = inputAssembler;
-            // Do not assign enableTexCoordOptimizations here or in the test adapter.
+            // Do not assign useStockInputAssemblerSpecializations here or in the test adapter.
             pass.Init(factory, params);
             typename Base::Context context;
             const auto unmodifiedExpected = expected;
@@ -541,11 +542,11 @@ namespace
         {
             const auto prepareLights = PrepareLights(pass, context);
             bool passed = true;
-            // The same instance has already rendered with optimizations enabled.
+            // The same instance has already rendered with stock IA specializations enabled.
             // Changing the option must recreate its pipelines, layouts and bindings.
             for (bool optimize : { false, true })
             {
-                params.enableTexCoordOptimizations = optimize;
+                params.useStockInputAssemblerSpecializations = optimize;
                 pass.Init(factory, params);
                 const auto label = std::string(name) + (optimize ? " reenabled" : " disabled");
                 passed &= RenderAndCheck(device, pass, context, label.c_str(),
@@ -695,8 +696,8 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
         TestDepthPass depthPass(device, common);
         DepthPass::CreateParameters depthParams;
         depthParams.useInputAssembler = inputAssembler;
-        // These adapters only replace the pixel shader; explicitly exercise the stock UV optimizations.
-        depthParams.enableTexCoordOptimizations = true;
+        // These adapters only replace the pixel shader; explicitly exercise the stock IA specializations.
+        depthParams.useStockInputAssemblerSpecializations = true;
         depthPass.Init(*factory, depthParams);
         DepthPass::Context depthContext;
         passed &= fixture.ExercisePass(device, depthPass, depthContext,
@@ -707,7 +708,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
         TestForwardPass forwardPass(device, common);
         ForwardShadingPass::CreateParameters forwardParams;
         forwardParams.useInputAssembler = inputAssembler;
-        forwardParams.enableTexCoordOptimizations = true;
+        forwardParams.useStockInputAssemblerSpecializations = true;
         forwardPass.Init(*factory, forwardParams);
         ForwardShadingPass::Context forwardContext;
         passed &= fixture.ExercisePass(device, forwardPass, forwardContext,
@@ -720,7 +721,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             TestGBufferPass gbufferPass(device, common);
             GBufferFillPass::CreateParameters gbufferParams;
             gbufferParams.useInputAssembler = inputAssembler;
-            gbufferParams.enableTexCoordOptimizations = true;
+            gbufferParams.useStockInputAssemblerSpecializations = true;
             gbufferParams.enableMotionVectors = motionVectors;
             gbufferPass.Init(*factory, gbufferParams);
             GBufferFillPass::Context gbufferContext;
@@ -757,7 +758,7 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             TestInputFactories<TestForwardPass> genericForwardPass(device, common);
             ForwardShadingPass::CreateParameters genericForwardParams;
             genericForwardParams.useInputAssembler = inputAssembler;
-            // Leave the optimization flag at its default to exercise legacy factory overrides.
+            // Leave the specialization flag at its default to exercise legacy factory overrides.
             genericForwardPass.Init(*factory, genericForwardParams);
             ForwardShadingPass::Context genericForwardContext;
             passed &= fixture.ExercisePass(device, genericForwardPass, genericForwardContext,

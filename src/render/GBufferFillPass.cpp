@@ -85,7 +85,7 @@ void GBufferFillPass::Init(ShaderFactory& shaderFactory, const CreateParameters&
     for (auto& pipeline : m_Pipelines)
         pipeline = nullptr;
 
-    if (params.enableTexCoordOptimizations && m_UseInputAssembler)
+    if (params.useStockInputAssemblerSpecializations && m_UseInputAssembler)
     {
         std::vector<ShaderMacro> macros;
         macros.emplace_back("MOTION_VECTORS", params.enableMotionVectors ? "1" : "0");
@@ -98,7 +98,8 @@ void GBufferFillPass::Init(ShaderFactory& shaderFactory, const CreateParameters&
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_InputLayouts = {};
     m_InputLayout = CreateInputLayout(
-        m_OptimizedFloatVertexShader != nullptr ? m_OptimizedFloatVertexShader : m_VertexShader, params);
+        detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, TexCoordFormat::Float32)
+            ? m_OptimizedFloatVertexShader : m_VertexShader, params);
     m_CreateParameters = params;
     m_GeometryShader = CreateGeometryShader(shaderFactory, params);
     m_PixelShader = CreatePixelShader(shaderFactory, params, false);
@@ -236,8 +237,8 @@ void GBufferFillPass::CreateViewBindings(nvrhi::BindingLayoutHandle& layout, nvr
 nvrhi::GraphicsPipelineHandle GBufferFillPass::CreateGraphicsPipeline(PipelineKey key, nvrhi::FramebufferInfo const& framebufferInfo)
 {
     const auto texCoordFormat = static_cast<TexCoordFormat>(key.bits.texCoordFormat);
-    const bool floatingInput = m_OptimizedFloatVertexShader != nullptr && texCoordFormat != TexCoordFormat::Unorm16;
-    const auto& vertexShader = floatingInput ? m_OptimizedFloatVertexShader : m_VertexShader;
+    const bool useStockFloatShader = detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, texCoordFormat);
+    const auto& vertexShader = useStockFloatShader ? m_OptimizedFloatVertexShader : m_VertexShader;
     if (size_t(texCoordFormat) >= m_InputLayouts.size())
         return nullptr;
     auto& inputLayout = texCoordFormat == TexCoordFormat::Float32
@@ -259,7 +260,7 @@ nvrhi::GraphicsPipelineHandle GBufferFillPass::CreateGraphicsPipeline(PipelineKe
         .setCullMode(key.bits.cullMode);
     pipelineDesc.renderState.blendState.disableAlphaToCoverage();
     pipelineDesc.bindingLayouts = { m_MaterialBindings->GetLayout(), m_ViewBindingLayout };
-    if (!floatingInput)
+    if (!useStockFloatShader)
         pipelineDesc.bindingLayouts.push_back(m_InputBindingLayout);
 
     pipelineDesc.renderState.depthStencilState
@@ -457,9 +458,11 @@ nvrhi::BindingSetHandle GBufferFillPass::CreateInputBindingSet(const BufferGroup
 
 nvrhi::BindingSetHandle GBufferFillPass::GetOrCreateInputBindingSet(const BufferGroup* bufferGroup)
 {
-    // nullptr means the optimized FP32/FP16 path needs no additional input binding.
-    if (m_OptimizedFloatVertexShader)
-        return bufferGroup->texCoordFormat == TexCoordFormat::Unorm16 ? m_UnormInputBindingSet : nullptr;
+    // nullptr means the stock FP32/FP16 specialization needs no additional input binding.
+    if (detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, bufferGroup->texCoordFormat))
+        return nullptr;
+    if (m_OptimizedFloatVertexShader && bufferGroup->texCoordFormat == TexCoordFormat::Unorm16)
+        return m_UnormInputBindingSet;
 
     auto it = m_InputBindingSets.find(bufferGroup);
     if (it == m_InputBindingSets.end())
@@ -478,10 +481,10 @@ void GBufferFillPass::SetPushConstants(
     nvrhi::DrawArguments& args)
 {
     auto& context = static_cast<Context&>(abstractContext);
-    if (m_OptimizedFloatVertexShader)
+    if (detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, context.texCoordFormat))
+        return;
+    if (m_OptimizedFloatVertexShader && context.texCoordFormat == TexCoordFormat::Unorm16)
     {
-        if (context.texCoordFormat != TexCoordFormat::Unorm16)
-            return;
         GBufferPushConstants constants = {};
         constants.texCoordFormat = uint32_t(TexCoordFormat::Unorm16);
         constants.texCoordScaleBias = detail::GetTexCoordScaleBias(

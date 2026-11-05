@@ -96,10 +96,13 @@ namespace donut::render
             // Using Buffer SRVs is often faster.
             bool useInputAssembler = false;
 
-            // Opt in to shared IA bindings and omit unused floating-point UV constants.
-            // Enable only for shaders, layouts, bindings, and draw code that preserve
-            // the stock input contract and do not require the omitted constants.
-            bool enableTexCoordOptimizations = false;
+            // Opt in to built-in IA specializations. FP32/FP16 draws replace the
+            // CreateVertexShader result and omit input bindings/push constants.
+            // UNORM16 retains the general shader and decoding, but shares built-in
+            // input bindings; CreateInputBindingSet overrides are bypassed.
+            // Leave false for custom vertex behavior, input-binding hooks, or code
+            // requiring omitted constants. Matching shader interfaces is insufficient.
+            bool useStockInputAssemblerSpecializations = false;
 
             uint32_t stencilWriteMask = 0;
             uint32_t numConstantBufferVersions = 16;
@@ -114,7 +117,7 @@ namespace donut::render
         CreateParameters m_CreateParameters;
         // General shader for UV decoding, buffer loads, or custom input behavior.
         nvrhi::ShaderHandle m_VertexShader;
-        // FP32/FP16 input-assembler variant without UV decoding or input push constants.
+        // Built-in FP32/FP16 IA variant without UV decoding or input push constants.
         nvrhi::ShaderHandle m_OptimizedFloatVertexShader;
         nvrhi::BindingSetHandle m_UnormInputBindingSet;
         std::unordered_map<const engine::BufferGroup*, nvrhi::BindingSetHandle> m_InputBindingSets;
