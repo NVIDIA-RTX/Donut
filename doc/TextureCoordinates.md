@@ -61,6 +61,18 @@ Leave the flag `false` when relying on custom vertex behavior, input-binding hoo
 
 Override `CreateInputLayout(vertexShader, params, texCoordFormat)` for format-specific layouts. The original two-argument overload and protected `m_InputLayout` remain available for FP32; assign the member before pipeline creation. Compact formats use separate cached layouts. UNORM16 input-assembler values are already normalized; apply scale and offset once with `DecodeTexCoord`.
 
+### When to use the specialized path
+
+Consider it for **CPU-bound stock IA passes with many small draws**, such as depth/shadow, GBuffer, or Forward rendering:
+
+- **FP32/FP16 batches:** avoid per-draw input constant updates, including when switching between these two formats.
+- **UNORM16 batches through `RenderView`:** reuse decode constants while scale/offset and graphics state remain unchanged. Frequent decode, material, or buffer changes reduce this benefit.
+- **Mixed floating-point/UNORM16 draws:** profile carefully, especially on DX12. Switching binding layouts can outweigh saved updates; synthetic tests showed a CPU regression in this case.
+
+Few large or heavily instanced draws offer less opportunity to save submission work. The option does not affect buffer-load, mesh-shader, or ray-tracing paths. Synthetic tests on an RTX 5090 and Threadripper 9980X showed CPU benefits, but no meaningful GPU gain in the vertex-heavy cases; they do not establish application frame-rate gains.
+
+Keep the default until measurements justify opting in. Compare both settings in warmed Release builds with validation/debug layers disabled, measuring CPU recording/submission and GPU time separately. Use representative draw counts, format ordering, and material changes on each target API and GPU.
+
 ## Custom shader migration
 
 Update application ray tracing shaders and custom vertex-buffer readers before enabling 16-bit storage. `GeometryData::texCoordFormat` identifies FP32 (`0`), FP16 (`1`), or UNORM16 (`2`). Include `donut/shaders/bindless.h` and guard absent attributes:
