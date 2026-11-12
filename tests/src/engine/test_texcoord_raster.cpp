@@ -64,24 +64,24 @@ namespace
     {
     public:
         using TestDepthPass::TestDepthPass;
-        uint32_t legacyLayoutCalls = 0;
+        uint32_t defaultLayoutCalls = 0;
         uint32_t float16LayoutCount = 0;
         uint32_t unorm16LayoutCount = 0;
 
     protected:
-        nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* shader, const CreateParameters& params) override
+        nvrhi::InputLayoutHandle CreateInputLayout(const CreateParameters& params) override
         {
-            ++legacyLayoutCalls;
-            return DepthPass::CreateInputLayout(shader, params);
+            ++defaultLayoutCalls;
+            return DepthPass::CreateInputLayout(params);
         }
 
-        nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* shader, const CreateParameters& params, TexCoordFormat format) override
+        nvrhi::InputLayoutHandle CreateInputLayout(const CreateParameters& params, TexCoordFormat format) override
         {
             if (format == TexCoordFormat::Float16)
                 ++float16LayoutCount;
             if (format == TexCoordFormat::Unorm16)
                 ++unorm16LayoutCount;
-            return DepthPass::CreateInputLayout(shader, params, format);
+            return DepthPass::CreateInputLayout(params, format);
         }
     };
 
@@ -135,7 +135,7 @@ namespace
             Base::Init(factory, params);
             static_assert(std::is_same_v<decltype(this->m_InputLayout), nvrhi::InputLayoutHandle>);
             initialInputLayout = this->m_InputLayout;
-            replacementInputLayout = this->CreateInputLayout(this->m_VertexShader, params);
+            replacementInputLayout = this->CreateInputLayout(params);
             this->m_InputLayout = replacementInputLayout;
         }
 
@@ -255,9 +255,8 @@ namespace
             }
             auto instanceDesc = nvrhi::BufferDesc().setByteSize(sizeof(instanceData))
                 .setIsVertexBuffer(true).setCanHaveRawViews(true)
+                .setStructStride(sizeof(InstanceData))
                 .enableAutomaticStateTracking(nvrhi::ResourceStates::Common);
-            if (device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D11)
-                instanceDesc.setStructStride(sizeof(InstanceData));
             auto instanceBuffer = device->createBuffer(instanceDesc);
             commands->writeBuffer(instanceBuffer, instanceData.data(), sizeof(instanceData));
 
@@ -738,14 +737,14 @@ static bool RunGpu(const std::filesystem::path& shaderPath, const std::filesyste
             DepthPass::CreateParameters genericDepthParams;
             genericDepthParams.useInputAssembler = inputAssembler;
             genericDepthPass.Init(*factory, genericDepthParams);
-            // The legacy overload initializes FP32; other formats are created lazily.
-            passed &= genericDepthPass.legacyLayoutCalls == 1;
+            // The default overload initializes FP32; other formats are created lazily.
+            passed &= genericDepthPass.defaultLayoutCalls == 1;
             passed &= genericDepthPass.float16LayoutCount == 0;
             passed &= genericDepthPass.unorm16LayoutCount == 0;
             DepthPass::Context genericDepthContext;
             passed &= fixture.ExercisePass(device, genericDepthPass, genericDepthContext,
                 inputAssembler ? "Depth IA custom input hooks" : "Depth raw custom input hooks");
-            passed &= genericDepthPass.legacyLayoutCalls == 1;
+            passed &= genericDepthPass.defaultLayoutCalls == 1;
             passed &= genericDepthPass.float16LayoutCount == (inputAssembler ? 1u : 0u);
             passed &= genericDepthPass.unorm16LayoutCount == (inputAssembler ? 1u : 0u);
 

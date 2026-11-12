@@ -32,11 +32,6 @@
 #include <utility>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/depth_vs_input_assembler.dxbc.h"
-#include "compiled_shaders/passes/depth_vs_buffer_loads.dxbc.h"
-#include "compiled_shaders/passes/depth_ps.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/depth_vs_input_assembler.dxil.h"
 #include "compiled_shaders/passes/depth_vs_buffer_loads.dxil.h"
@@ -62,7 +57,6 @@ DepthPass::DepthPass(
     : m_Device(device)
     , m_CommonPasses(std::move(commonPasses))
 {
-    m_IsDX11 = m_Device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11;
 }
 
 void DepthPass::Init(ShaderFactory& shaderFactory, const CreateParameters& params)
@@ -86,9 +80,7 @@ void DepthPass::Init(ShaderFactory& shaderFactory, const CreateParameters& param
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_PixelShader = CreatePixelShader(shaderFactory, params);
     m_InputLayouts = {};
-    m_InputLayout = CreateInputLayout(
-        detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, TexCoordFormat::Float32)
-            ? m_OptimizedFloatVertexShader : m_VertexShader, params);
+    m_InputLayout = CreateInputLayout(params);
     m_CreateParameters = params;
     m_InputBindingLayout = CreateInputBindingLayout();
     if (m_OptimizedFloatVertexShader)
@@ -137,12 +129,12 @@ nvrhi::ShaderHandle DepthPass::CreatePixelShader(ShaderFactory& shaderFactory, c
     return shaderFactory.CreateAutoShader("donut/passes/depth_ps.hlsl", "main", DONUT_MAKE_PLATFORM_SHADER(g_depth_ps), nullptr, nvrhi::ShaderType::Pixel);
 }
 
-nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params)
+nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(const CreateParameters& params)
 {
-    return CreateInputLayout(vertexShader, params, TexCoordFormat::Float32);
+    return CreateInputLayout(params, TexCoordFormat::Float32);
 }
 
-nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params, TexCoordFormat texCoordFormat)
+nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(const CreateParameters& params, TexCoordFormat texCoordFormat)
 {
     if (params.useInputAssembler)
     {
@@ -153,7 +145,7 @@ nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(nvrhi::IShader* vertexShad
             GetVertexAttributeDesc(VertexAttribute::Transform, "TRANSFORM", 2)
         };
 
-        return m_Device->createInputLayout(aInputDescs, dim(aInputDescs), vertexShader);
+        return m_Device->createInputLayout(aInputDescs, dim(aInputDescs));
     }
 
     return nullptr;
@@ -210,7 +202,7 @@ nvrhi::GraphicsPipelineHandle DepthPass::CreateGraphicsPipeline(PipelineKey key,
 
     if (texCoordFormat != TexCoordFormat::Float32 && !inputLayout)
     {
-        inputLayout = CreateInputLayout(vertexShader, m_CreateParameters, texCoordFormat);
+        inputLayout = CreateInputLayout(m_CreateParameters, texCoordFormat);
         if (!inputLayout)
             return nullptr;
     }
@@ -249,9 +241,7 @@ nvrhi::BindingLayoutHandle DepthPass::CreateInputBindingLayout()
         .setRegisterSpaceAndDescriptorSet(DEPTH_SPACE_INPUT)
         .addItem(nvrhi::BindingLayoutItem::PushConstants(DEPTH_BINDING_PUSH_CONSTANTS, sizeof(DepthPushConstants)));
     if (!m_UseInputAssembler)
-        desc.addItem(m_IsDX11
-            ? nvrhi::BindingLayoutItem::RawBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER)
-            : nvrhi::BindingLayoutItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER))
+        desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER))
             .addItem(nvrhi::BindingLayoutItem::RawBuffer_SRV(DEPTH_BINDING_VERTEX_BUFFER));
     return m_Device->createBindingLayout(desc);
 }
@@ -261,9 +251,7 @@ nvrhi::BindingSetHandle DepthPass::CreateInputBindingSet(const BufferGroup* buff
     auto desc = nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::PushConstants(
         DEPTH_BINDING_PUSH_CONSTANTS, sizeof(DepthPushConstants)));
     if (!m_UseInputAssembler)
-        desc.addItem(m_IsDX11
-            ? nvrhi::BindingSetItem::RawBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer)
-            : nvrhi::BindingSetItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
+        desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
             .addItem(nvrhi::BindingSetItem::RawBuffer_SRV(DEPTH_BINDING_VERTEX_BUFFER, bufferGroup->vertexBuffer));
     return m_Device->createBindingSet(desc, m_InputBindingLayout);
 }

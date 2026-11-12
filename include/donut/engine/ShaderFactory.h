@@ -58,12 +58,6 @@ namespace donut::engine
         size_t size = 0;
     };
 
-    #if DONUT_WITH_DX11 && DONUT_WITH_STATIC_SHADERS
-    #define DONUT_MAKE_DXBC_SHADER(symbol) donut::engine::StaticShader{symbol,sizeof(symbol)}
-    #else
-    #define DONUT_MAKE_DXBC_SHADER(symbol) donut::engine::StaticShader()
-    #endif
-
     #if DONUT_WITH_DX12 && DONUT_WITH_STATIC_SHADERS
     #define DONUT_MAKE_DXIL_SHADER(symbol) donut::engine::StaticShader{symbol,sizeof(symbol)}
     #else
@@ -76,15 +70,15 @@ namespace donut::engine
     #define DONUT_MAKE_SPIRV_SHADER(symbol) donut::engine::StaticShader()
     #endif
 
-    // Macro to use with ShaderFactory::CreateStaticPlatformShader.
-    // If there are symbols g_MyShader_dxbc, g_MyShader_dxil, g_MyShader_spirv - just use:
+    // Macro to use with ShaderFactory::CreateStaticPlatformShader or CreateStaticPlatformShaderLibrary.
+    // If there are symbols g_MyShader_dxil, g_MyShader_spirv - just use:
     //      CreateStaticPlatformShader(DONUT_MAKE_PLATFORM_SHADER(g_MyShader), defines, shaderDesc);
+    //      CreateStaticPlatformShaderLibrary(DONUT_MAKE_PLATFORM_SHADER(g_MyShaderLibrary), defines);
     // and all available platforms will be resolved automatically.
-    #define DONUT_MAKE_PLATFORM_SHADER(basename) DONUT_MAKE_DXBC_SHADER(basename##_dxbc), DONUT_MAKE_DXIL_SHADER(basename##_dxil), DONUT_MAKE_SPIRV_SHADER(basename##_spirv)
+    #define DONUT_MAKE_PLATFORM_SHADER(basename) DONUT_MAKE_DXIL_SHADER(basename##_dxil), DONUT_MAKE_SPIRV_SHADER(basename##_spirv)
 
-    // Similar to DONUT_MAKE_PLATFORM_SHADER but for libraries - they are not available on DX11/DXBC.
-    //      CreateStaticPlatformShaderLibrary(DONUT_MAKE_PLATFORM_SHADER_LIBRARY(g_MyShaderLibrary), defines);
-    #define DONUT_MAKE_PLATFORM_SHADER_LIBRARY(basename) DONUT_MAKE_DXIL_SHADER(basename##_dxil), DONUT_MAKE_SPIRV_SHADER(basename##_spirv)
+    // Compatibility alias for the previous library-specific macro.
+    #define DONUT_MAKE_PLATFORM_SHADER_LIBRARY DONUT_MAKE_PLATFORM_SHADER
 
     class ShaderFactory
     {
@@ -122,10 +116,10 @@ namespace donut::engine
         nvrhi::ShaderHandle CreateStaticShader(StaticShader shader, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType);
 
         // Creates a shader from one of the platform-speficic bytecode arrays, selecting it based on the device's graphics API.
-        nvrhi::ShaderHandle CreateStaticPlatformShader(StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc);
+        nvrhi::ShaderHandle CreateStaticPlatformShader(StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc);
 
         // A version of CreateStaticPlatformShader that takes a ShaderType instead of a full ShaderDesc.
-        nvrhi::ShaderHandle CreateStaticPlatformShader(StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType);
+        nvrhi::ShaderHandle CreateStaticPlatformShader(StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType);
 
         // Creates a shader library from the bytecode array.
         nvrhi::ShaderLibraryHandle CreateStaticShaderLibrary(StaticShader shader, const std::vector<ShaderMacro>* pDefines);
@@ -135,10 +129,10 @@ namespace donut::engine
       
         // Tries to create a shader from one of the platform-specific bytecode arrays (calling CreateStaticPlatformShader).
         // If that fails (e.g. there is no static bytecode), creates a shader from the filesystem binary file (calling CreateShader).
-        nvrhi::ShaderHandle CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc);
+        nvrhi::ShaderHandle CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc);
 
         // A versoin of CreateAutoShader that takes a ShaderType instead of a full ShaderDesc.
-        nvrhi::ShaderHandle CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType);
+        nvrhi::ShaderHandle CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType);
 
         // Tries to create a shader library from one of the platform-specific bytecode arrays (calling CreateStaticPlatformShaderLibrary).
         // If that fails (e.g. there is no static bytecode), creates a shader library from the filesystem binary file (calling CreateShaderLibrary).

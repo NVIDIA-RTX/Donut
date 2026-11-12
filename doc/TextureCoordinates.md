@@ -1,6 +1,6 @@
 # Texture coordinate storage
 
-Donut supports FP32 (default), FP16, and bounds-normalized UNORM16 texture coordinates on DX11, DX12, and Vulkan. Both 16-bit formats halve the vertex UV payload; shaders still use `float2`.
+Donut supports FP32 (default), FP16, and bounds-normalized UNORM16 texture coordinates on DX12 and Vulkan. Both 16-bit formats halve the vertex UV payload; shaders still use `float2`.
 
 | `TexCoordFormat` | Bytes per UV pair | Input assembler format | Decode metadata |
 | --- | ---: | --- | --- |
@@ -43,7 +43,7 @@ Decode ranges are available through `BufferGroup::texCoordDecodeRanges` and `get
 
 ## Rendering and custom passes
 
-Depth, Forward, and GBuffer passes support all formats through input-assembler and buffer-load paths; Material ID inherits GBuffer's buffer-load support. FXC/DX11 remains supported without HLSL 2021 templates.
+Depth, Forward, and GBuffer passes support all formats through input-assembler and buffer-load paths; Material ID inherits GBuffer's buffer-load support. The shader helpers use HLSL 2021 templates: compile DXC shaders with `-HV 2021` (ShaderMake `--hlsl2021`).
 
 `CreateParameters::useStockInputAssemblerSpecializations` defaults to `false`, preserving custom input shaders, layouts, binding factories, and full per-draw constants. To permit the built-in IA specializations:
 
@@ -59,7 +59,7 @@ Leave the flag `false` when relying on custom vertex behavior, input-binding hoo
 
 `RenderView` reruns `SetupMaterial` when the material or buffer group changes, selecting the current format's pipeline and input bindings even when adjacent meshes share a material.
 
-Override `CreateInputLayout(vertexShader, params, texCoordFormat)` for format-specific layouts. The original two-argument overload and protected `m_InputLayout` remain available for FP32; assign the member before pipeline creation. Compact formats use separate cached layouts. UNORM16 input-assembler values are already normalized; apply scale and offset once with `DecodeTexCoord`.
+Override `CreateInputLayout(params, texCoordFormat)` for format-specific layouts; remove the old `vertexShader` argument from overrides when migrating. `CreateInputLayout(params)` and protected `m_InputLayout` serve FP32; assign the member before pipeline creation. Compact formats use separate cached layouts. UNORM16 input-assembler values are already normalized; apply scale and offset once with `DecodeTexCoord`.
 
 ### When to use the specialized path
 
@@ -97,10 +97,10 @@ Alternatively, use `LoadTexCoord(buffer, offset, vertexIndex, format, scaleBias)
 Enable `DONUT_WITH_UNIT_TESTS` and build `donut_shaders` and `donut_all_tests`. `test_texcoords` runs CPU checks by default; raster tests require GPU arguments:
 
 ```text
-test_texcoords -dx11 --gpu <Donut shaders>/dxbc --debug-runtime
-test_texcoord_raster -dx11 --gpu <Donut shaders>/dxbc --test-shaders <Donut test build>/shaders/dxbc --debug-runtime
+test_texcoords -dx12 --gpu <Donut shaders>/dxil --debug-runtime
+test_texcoord_raster -dx12 --gpu <Donut shaders>/dxil --test-shaders <Donut test build>/shaders/dxil --debug-runtime
 ```
 
-For DX12 use `-dx12`/`dxil`; for Vulkan use `-vk`/`spirv`. GPU tests enable NVRHI validation; `--debug-runtime` additionally enables native validation. Vulkan native validation requires `VK_LAYER_KHRONOS_validation`; set `VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT=false` for the full raster suite. Tests fail on logged errors, including teardown errors.
+For Vulkan use `-vk`/`spirv`. GPU tests enable NVRHI validation; `--debug-runtime` additionally enables native validation. Vulkan native validation requires `VK_LAYER_KHRONOS_validation`; set `VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT=false` for the full raster suite. Tests fail on logged errors, including teardown errors.
 
 Coverage includes all formats, both UV streams, fallback, shared/overlapping ranges, skinning, IA/buffer-load rendering, custom passes, cache resets, and reinitialization. CTest skips the raster test without GPU arguments.

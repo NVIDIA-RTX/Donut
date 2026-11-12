@@ -8,7 +8,6 @@ CMakeCache.txt
 **/cmake_install.cmake
 #**/spirv/*.bin
 **/dxil/*.bin
-**/dxbc/*.bin
 *.sln
 *.slnx
 *.vcxproj
@@ -18,7 +17,6 @@ CMakeCache.txt
 .vs/donut/*/.suo
 /.vs
 media
-**/*_d3d11.dir/*
 **/*_d3d12.dir/*
 **/*_vk.dir/*
 **/Release/*

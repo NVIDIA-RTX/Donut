@@ -34,12 +34,6 @@
 #include <utility>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/cubemap_gs.dxbc.h"
-#include "compiled_shaders/passes/forward_ps.dxbc.h"
-#include "compiled_shaders/passes/forward_vs_input_assembler.dxbc.h"
-#include "compiled_shaders/passes/forward_vs_buffer_loads.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/cubemap_gs.dxil.h"
 #include "compiled_shaders/passes/forward_ps.dxil.h"
@@ -67,7 +61,6 @@ ForwardShadingPass::ForwardShadingPass(
     : m_Device(device)
     , m_CommonPasses(std::move(commonPasses))
 {
-    m_IsDX11 = m_Device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11;
 }
 
 void ForwardShadingPass::Init(ShaderFactory& shaderFactory, const CreateParameters& params)
@@ -94,9 +87,7 @@ void ForwardShadingPass::Init(ShaderFactory& shaderFactory, const CreateParamete
 
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_InputLayouts = {};
-    m_InputLayout = CreateInputLayout(
-        detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, TexCoordFormat::Float32)
-            ? m_OptimizedFloatVertexShader : m_VertexShader, params);
+    m_InputLayout = CreateInputLayout(params);
     m_CreateParameters = params;
     m_GeometryShader = CreateGeometryShader(shaderFactory, params);
     m_PixelShader = CreatePixelShader(shaderFactory, params, false);
@@ -173,12 +164,12 @@ nvrhi::ShaderHandle ForwardShadingPass::CreatePixelShader(ShaderFactory& shaderF
     return shaderFactory.CreateAutoShader("donut/passes/forward_ps.hlsl", "main", DONUT_MAKE_PLATFORM_SHADER(g_forward_ps), &Macros, nvrhi::ShaderType::Pixel);
 }
 
-nvrhi::InputLayoutHandle ForwardShadingPass::CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params)
+nvrhi::InputLayoutHandle ForwardShadingPass::CreateInputLayout(const CreateParameters& params)
 {
-    return CreateInputLayout(vertexShader, params, TexCoordFormat::Float32);
+    return CreateInputLayout(params, TexCoordFormat::Float32);
 }
 
-nvrhi::InputLayoutHandle ForwardShadingPass::CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params, TexCoordFormat texCoordFormat)
+nvrhi::InputLayoutHandle ForwardShadingPass::CreateInputLayout(const CreateParameters& params, TexCoordFormat texCoordFormat)
 {
     if (params.useInputAssembler)
     {
@@ -192,7 +183,7 @@ nvrhi::InputLayoutHandle ForwardShadingPass::CreateInputLayout(nvrhi::IShader* v
             GetVertexAttributeDesc(VertexAttribute::Transform, "TRANSFORM", 5),
         };
 
-        return m_Device->createInputLayout(inputDescs, uint32_t(std::size(inputDescs)), vertexShader);
+        return m_Device->createInputLayout(inputDescs, uint32_t(std::size(inputDescs)));
     }
     
     return nullptr;
@@ -275,7 +266,7 @@ nvrhi::GraphicsPipelineHandle ForwardShadingPass::CreateGraphicsPipeline(Forward
 
     if (key.texCoordFormat != TexCoordFormat::Float32 && !inputLayout)
     {
-        inputLayout = CreateInputLayout(vertexShader, m_CreateParameters, key.texCoordFormat);
+        inputLayout = CreateInputLayout(m_CreateParameters, key.texCoordFormat);
         if (!inputLayout)
             return nullptr;
     }
@@ -592,9 +583,7 @@ nvrhi::BindingLayoutHandle ForwardShadingPass::CreateInputBindingLayout()
         .setRegisterSpaceAndDescriptorSet(FORWARD_SPACE_INPUT)
         .addItem(nvrhi::BindingLayoutItem::PushConstants(FORWARD_BINDING_PUSH_CONSTANTS, sizeof(ForwardPushConstants)));
     if (!m_UseInputAssembler)
-        desc.addItem(m_IsDX11
-            ? nvrhi::BindingLayoutItem::RawBuffer_SRV(FORWARD_BINDING_INSTANCE_BUFFER)
-            : nvrhi::BindingLayoutItem::StructuredBuffer_SRV(FORWARD_BINDING_INSTANCE_BUFFER))
+        desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(FORWARD_BINDING_INSTANCE_BUFFER))
             .addItem(nvrhi::BindingLayoutItem::RawBuffer_SRV(FORWARD_BINDING_VERTEX_BUFFER));
     return m_Device->createBindingLayout(desc);
 }
@@ -604,9 +593,7 @@ nvrhi::BindingSetHandle ForwardShadingPass::CreateInputBindingSet(const BufferGr
     auto desc = nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::PushConstants(
         FORWARD_BINDING_PUSH_CONSTANTS, sizeof(ForwardPushConstants)));
     if (!m_UseInputAssembler)
-        desc.addItem(m_IsDX11
-            ? nvrhi::BindingSetItem::RawBuffer_SRV(FORWARD_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer)
-            : nvrhi::BindingSetItem::StructuredBuffer_SRV(FORWARD_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
+        desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(FORWARD_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
             .addItem(nvrhi::BindingSetItem::RawBuffer_SRV(FORWARD_BINDING_VERTEX_BUFFER, bufferGroup->vertexBuffer));
     return m_Device->createBindingSet(desc, m_InputBindingLayout);
 }

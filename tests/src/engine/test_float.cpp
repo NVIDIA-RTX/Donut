@@ -583,6 +583,8 @@ int main(int argc, char** argv)
     donut::log::SetMinSeverity(donut::log::Severity::Warning);
 
     nvrhi::GraphicsAPI graphicsApi = donut::app::GetGraphicsAPIFromCommandLine(argc, argv);
+    if (graphicsApi != nvrhi::GraphicsAPI::D3D12 && graphicsApi != nvrhi::GraphicsAPI::VULKAN)
+        return 1;
     std::unique_ptr<donut::app::DeviceManager> deviceManager = InitializeGraphicsDevice(graphicsApi);
 
     bool f16c = donut::math::IsF16CSupported();

@@ -168,7 +168,6 @@ namespace donut::render
         nvrhi::BufferHandle m_ForwardViewCB;
         nvrhi::BufferHandle m_ForwardLightCB;
         bool m_TrackLiveness = true;
-        bool m_IsDX11 = false;
         bool m_UseInputAssembler = false;
         std::mutex m_Mutex;
 
@@ -181,10 +180,11 @@ namespace donut::render
         virtual nvrhi::ShaderHandle CreateVertexShader(engine::ShaderFactory& shaderFactory, const CreateParameters& params);
         virtual nvrhi::ShaderHandle CreateGeometryShader(engine::ShaderFactory& shaderFactory, const CreateParameters& params);
         virtual nvrhi::ShaderHandle CreatePixelShader(engine::ShaderFactory& shaderFactory, const CreateParameters& params, bool transmissiveMaterial);
-        // Legacy FP32 layout hook; 16-bit formats use the format-aware overload below.
-        virtual nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params);
+        // FP32 layout hook; 16-bit formats use the format-aware overload below.
+        virtual nvrhi::InputLayoutHandle CreateInputLayout(const CreateParameters& params);
         // Override this overload to customize layouts for all texture coordinate formats.
-        virtual nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params, engine::TexCoordFormat texCoordFormat);
+        virtual nvrhi::InputLayoutHandle CreateInputLayout(const CreateParameters& params, engine::TexCoordFormat texCoordFormat);
+        virtual nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params) = delete;
         virtual nvrhi::BindingLayoutHandle CreateViewBindingLayout();
         virtual nvrhi::BindingSetHandle CreateViewBindingSet();
         virtual nvrhi::BindingLayoutHandle CreateShadingBindingLayout();

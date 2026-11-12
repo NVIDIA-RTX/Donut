@@ -33,7 +33,7 @@ DECLARE_CBUFFER(ForwardShadingViewConstants, g_ForwardView, FORWARD_BINDING_VIEW
 // Version of the vertex shader that uses the hardware Input Assembler to read vertex attributes and transforms.
 DECLARE_PUSH_CONSTANTS(ForwardPushConstants, g_Push, FORWARD_BINDING_PUSH_CONSTANTS, FORWARD_SPACE_INPUT);
 
-// Floating-point IA variants omit decoding and its push-constant inputs.
+// Selects the UV decoder template specialization for IA inputs.
 // Keep the decoding default when compiling without an IA permutation define.
 #ifndef DECODE_TEXCOORD
 #define DECODE_TEXCOORD 1
@@ -59,20 +59,12 @@ void input_assembler(
     float4 worldPos = float4(o_vtx.pos, 1.0);
     o_position = mul(worldPos, g_ForwardView.view.matWorldToClip);
 
-#if DECODE_TEXCOORD
-    o_vtx.texCoord = DecodeTexCoord(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
-#endif
+    o_vtx.texCoord = DecodeTexCoord<DECODE_TEXCOORD != 0>(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
 }
 
 
-// Use a raw buffer on DX11 to avoid adding the StructuredBuffer flag to the instance buffer.
-// On DX11, a structured buffer cannot be used as a vertex buffer, and there should be compatibility with other passes.
 // On DX12, using a structured buffer results in more optimal code being generated.
-#ifdef TARGET_D3D11
-ByteAddressBuffer t_Instances               : REGISTER_SRV(FORWARD_BINDING_INSTANCE_BUFFER, FORWARD_SPACE_INPUT);
-#else
 StructuredBuffer<InstanceData> t_Instances  : REGISTER_SRV(FORWARD_BINDING_INSTANCE_BUFFER, FORWARD_SPACE_INPUT);
-#endif
 ByteAddressBuffer t_Vertices                : REGISTER_SRV(FORWARD_BINDING_VERTEX_BUFFER, FORWARD_SPACE_INPUT);
 
 
@@ -87,11 +79,7 @@ void buffer_loads(
     i_instance += g_Push.startInstanceLocation;
     i_vertex += g_Push.startVertexLocation;
 
-#ifdef TARGET_D3D11
-    const InstanceData instance = LoadInstanceData(t_Instances, i_instance * c_SizeOfInstanceData);
-#else
     const InstanceData instance = t_Instances[i_instance];
-#endif
 
     float3 pos = asfloat(t_Vertices.Load3(g_Push.positionOffset + i_vertex * c_SizeOfPosition));
     float2 texCoord = LoadTexCoord(t_Vertices, g_Push.texCoordOffset, i_vertex, g_Push.texCoordFormat, g_Push.texCoordScaleBias);

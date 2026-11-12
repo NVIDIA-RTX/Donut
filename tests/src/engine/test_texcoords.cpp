@@ -223,7 +223,7 @@ class TestScene : public Scene
 {
 public:
     using Scene::Scene;
-    // Exercise geometry metadata without requiring a bindless descriptor table on DX11.
+    // Exercise geometry metadata without requiring a bindless descriptor table.
     void EnableGeometryMetadata() { m_EnableBindlessResources = true; }
 };
 
@@ -500,8 +500,7 @@ static void TestGpu(nvrhi::IDevice* device, const char* shaderDirectory)
     auto fs = std::make_shared<vfs::RootFileSystem>();
     fs->mount("/donut", shaderDirectory);
     fs->mount("/tests", std::filesystem::path(DONUT_TEST_SHADER_DIR)
-        / (device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11 ? "dxbc" :
-            device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D12 ? "dxil" : "spirv"));
+        / (device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D12 ? "dxil" : "spirv"));
     ShaderFactory shaders(device, fs, "/");
     auto shader = shaders.CreateShader("tests/texcoords_cs", "main", nullptr, nvrhi::ShaderType::Compute);
     CHECK(shader != nullptr);
@@ -518,9 +517,7 @@ static void TestGpu(nvrhi::IDevice* device, const char* shaderDirectory)
 
     auto factory = std::make_shared<SceneTypeFactory>();
     TestScene scene(device, shaders, fs, nullptr, nullptr, factory);
-    const bool geometryMetadata = device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D11;
-    if (geometryMetadata)
-        scene.EnableGeometryMetadata();
+    scene.EnableGeometryMetadata();
     auto graph = scene.CreateSceneGraph();
     graph->SetRootNode(std::make_shared<SceneGraphNode>());
     std::vector<Fixture> fixtures;
@@ -573,14 +570,12 @@ static void TestGpu(nvrhi::IDevice* device, const char* shaderDirectory)
         CHECK(fixture.mesh->buffers->texcoord1Data.empty() && fixture.mesh->buffers->texcoord2Data.empty());
         CHECK(fixture.mesh->buffers->texCoordFormat == fixture.expectedFormat);
         CheckDecodeRanges(*fixture.mesh->buffers, fixture);
-        if (geometryMetadata)
-            CheckGeometry(scene, *fixture.mesh, fixture.expectedFormat);
+        CheckGeometry(scene, *fixture.mesh, fixture.expectedFormat);
         CheckGpuUVs(device, pipeline, layout, *fixture.mesh->buffers, fixture, false);
         if (fixture.skin)
         {
             CHECK(fixture.skin->GetMesh()->buffers->texCoordFormat == fixture.expectedFormat);
-            if (geometryMetadata)
-                CheckGeometry(scene, *fixture.skin->GetMesh(), fixture.expectedFormat);
+            CheckGeometry(scene, *fixture.skin->GetMesh(), fixture.expectedFormat);
             CheckGpuUVs(device, pipeline, layout, *fixture.skin->GetMesh()->buffers, fixture, true);
         }
     }

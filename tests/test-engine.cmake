@@ -353,6 +353,8 @@ donut_compile_shaders_all_platforms(
     FOLDER Donut/donut_tests
     OUTPUT_BASE ${CMAKE_CURRENT_BINARY_DIR}/shaders
     OUTPUT_FORMAT BINARY
+    SHADERMAKE_OPTIONS_DXIL "--hlsl2021"
+    SHADERMAKE_OPTIONS_SPIRV "--hlsl2021"
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/shaders/texcoords_cs.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/shaders/texcoord_raster.hlsl)
 add_dependencies(test_texcoords donut_test_texcoord_shaders)
@@ -367,9 +369,6 @@ if (WIN32 AND DONUT_WITH_DX12)
     target_link_libraries(test_memory_stats PRIVATE donut_engine dxgi)
     if (NOT NVRHI_BUILD_SHARED)
         target_link_libraries(test_memory_stats PRIVATE nvrhi_d3d12)
-        if (DONUT_WITH_DX11)
-            target_link_libraries(test_memory_stats PRIVATE nvrhi_d3d11)
-        endif()
     endif()
     target_compile_definitions(test_memory_stats PRIVATE TEST_VALIDATION=$<BOOL:${NVRHI_WITH_VALIDATION}>)
     add_dependencies(donut_all_tests test_memory_stats)
@@ -378,10 +377,6 @@ if (WIN32 AND DONUT_WITH_DX12)
     set(memory_stats_shader_dir "${donut_BINARY_DIR}/shaders/compiled_shaders")
     if (DONUT_SHADERS_OUTPUT_DIR AND NOT DONUT_WITH_STATIC_SHADERS)
         set(memory_stats_shader_dir "${DONUT_SHADERS_OUTPUT_DIR}")
-    endif()
-    if (DONUT_WITH_DX11)
-        add_test(NAME test_memory_stats_d3d11 COMMAND test_memory_stats d3d11 "${memory_stats_shader_dir}/dxbc")
-        set_tests_properties(test_memory_stats_d3d11 PROPERTIES TIMEOUT 60)
     endif()
     add_test(NAME test_memory_stats_d3d12 COMMAND test_memory_stats d3d12 "${memory_stats_shader_dir}/dxil")
     set_tests_properties(test_memory_stats_d3d12 PROPERTIES TIMEOUT 60)

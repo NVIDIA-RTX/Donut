@@ -30,7 +30,7 @@ DECLARE_CBUFFER(DepthPassConstants, g_Depth, DEPTH_BINDING_VIEW_CONSTANTS, DEPTH
 
 DECLARE_PUSH_CONSTANTS(DepthPushConstants, g_Push, DEPTH_BINDING_PUSH_CONSTANTS, DEPTH_SPACE_INPUT);
 
-// Floating-point IA variants omit decoding and its push-constant inputs.
+// Selects the UV decoder template specialization for IA inputs.
 // Keep the decoding default when compiling without an IA permutation define.
 #ifndef DECODE_TEXCOORD
 #define DECODE_TEXCOORD 1
@@ -49,21 +49,11 @@ void input_assembler(
 	float4 worldPos = float4(mul(instanceMatrix, float4(i_pos, 1.0)), 1.0);
 	o_position = mul(worldPos, g_Depth.matWorldToClip);
 
-#if DECODE_TEXCOORD
-    o_texCoord = DecodeTexCoord(i_texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
-#else
-    o_texCoord = i_texCoord;
-#endif
+    o_texCoord = DecodeTexCoord<DECODE_TEXCOORD != 0>(i_texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
 }
 
-// Use a raw buffer on DX11 to avoid adding the StructuredBuffer flag to the instance buffer.
-// On DX11, a structured buffer cannot be used as a vertex buffer, and there should be compatibility with other passes.
 // On DX12, using a structured buffer results in more optimal code being generated.
-#ifdef TARGET_D3D11
-ByteAddressBuffer t_Instances : REGISTER_SRV(DEPTH_BINDING_INSTANCE_BUFFER, DEPTH_SPACE_INPUT);
-#else
 StructuredBuffer<InstanceData> t_Instances : REGISTER_SRV(DEPTH_BINDING_INSTANCE_BUFFER, DEPTH_SPACE_INPUT);
-#endif
 ByteAddressBuffer t_Vertices : REGISTER_SRV(DEPTH_BINDING_VERTEX_BUFFER, DEPTH_SPACE_INPUT);
 
 
@@ -79,11 +69,7 @@ void buffer_loads(
     i_instance += g_Push.startInstanceLocation;
     i_vertex += g_Push.startVertexLocation;
 
-#ifdef TARGET_D3D11
-    const InstanceData instance = LoadInstanceData(t_Instances, i_instance * c_SizeOfInstanceData);
-#else
     const InstanceData instance = t_Instances[i_instance];
-#endif
 
     float3 pos = asfloat(t_Vertices.Load3(g_Push.positionOffset + i_vertex * c_SizeOfPosition));
     float2 texCoord = LoadTexCoord(t_Vertices, g_Push.texCoordOffset, i_vertex, g_Push.texCoordFormat, g_Push.texCoordScaleBias);

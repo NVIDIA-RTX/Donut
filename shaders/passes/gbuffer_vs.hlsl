@@ -32,7 +32,7 @@ DECLARE_CBUFFER(GBufferFillConstants, c_GBuffer, GBUFFER_BINDING_VIEW_CONSTANTS,
 
 DECLARE_PUSH_CONSTANTS(GBufferPushConstants, g_Push, GBUFFER_BINDING_PUSH_CONSTANTS, GBUFFER_SPACE_INPUT);
 
-// Floating-point IA variants omit decoding and its push-constant inputs.
+// Selects the UV decoder template specialization for IA inputs.
 // Keep the decoding default when compiling without an IA permutation define.
 #ifndef DECODE_TEXCOORD
 #define DECODE_TEXCOORD 1
@@ -73,19 +73,11 @@ void input_assembler(
     o_position = mul(viewPos, c_GBuffer.view.matViewToClip);
     o_instance = i_instance;
 
-#if DECODE_TEXCOORD
-    o_vtx.texCoord = DecodeTexCoord(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
-#endif
+    o_vtx.texCoord = DecodeTexCoord<DECODE_TEXCOORD != 0>(o_vtx.texCoord, g_Push.texCoordFormat, g_Push.texCoordScaleBias);
 }
 
-// Use a raw buffer on DX11 to avoid adding the StructuredBuffer flag to the instance buffer.
-// On DX11, a structured buffer cannot be used as a vertex buffer, and there should be compatibility with other passes.
 // On DX12, using a structured buffer results in more optimal code being generated.
-#ifdef TARGET_D3D11
-ByteAddressBuffer t_Instances : REGISTER_SRV(GBUFFER_BINDING_INSTANCE_BUFFER, GBUFFER_SPACE_INPUT);
-#else
 StructuredBuffer<InstanceData> t_Instances : REGISTER_SRV(GBUFFER_BINDING_INSTANCE_BUFFER, GBUFFER_SPACE_INPUT);
-#endif
 ByteAddressBuffer t_Vertices : REGISTER_SRV(GBUFFER_BINDING_VERTEX_BUFFER, GBUFFER_SPACE_INPUT);
 
 
@@ -103,11 +95,7 @@ void buffer_loads(
     i_instance += g_Push.startInstanceLocation;
     i_vertex += g_Push.startVertexLocation;
 
-#ifdef TARGET_D3D11
-    const InstanceData instance = LoadInstanceData(t_Instances, i_instance * c_SizeOfInstanceData);
-#else
     const InstanceData instance = t_Instances[i_instance];
-#endif
 
     float3 pos = asfloat(t_Vertices.Load3(g_Push.positionOffset + i_vertex * c_SizeOfPosition));
     float3 prevPos = asfloat(t_Vertices.Load3(g_Push.prevPositionOffset + i_vertex * c_SizeOfPosition));

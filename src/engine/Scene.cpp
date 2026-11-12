@@ -51,9 +51,6 @@ this software is released into the Public Domain.
 #include "donut/engine/ShaderFactory.h"
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/skinning_cs.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/skinning_cs.dxil.h"
 #endif
@@ -1338,14 +1335,10 @@ nvrhi::BufferHandle Scene::CreateGeometryBuffer()
 
 nvrhi::BufferHandle Scene::CreateInstanceBuffer()
 {
-    // On DX11, a buffer cannot be both structured and vertex.
-    // On other APIs, a structured instance buffer can be used for rasterization.
-    bool const needStructuredBuffer = m_Device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D11;
-
     nvrhi::BufferDesc bufferDesc;
     bufferDesc.byteSize = sizeof(InstanceData) * m_Resources->instanceData.size();
     bufferDesc.debugName = "Instances";
-    bufferDesc.structStride = needStructuredBuffer ? sizeof(InstanceData) : 0;
+    bufferDesc.structStride = sizeof(InstanceData);
     bufferDesc.canHaveRawViews = true;
     bufferDesc.canHaveUAVs = true;
     bufferDesc.isVertexBuffer = true;
@@ -1436,7 +1429,7 @@ GeometryData* Scene::GetGeometryData(const MeshGeometry& geometry) const
 
 SceneGeometryMemoryStats Scene::getGeometryMemoryStats() const
 {
-    return getSceneGeometryMemoryStats(m_Device, *this);
+    return getSceneGeometryMemoryStats(*this);
 }
 
 

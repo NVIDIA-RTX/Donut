@@ -54,10 +54,6 @@ SOFTWARE.
 #include <donut/core/log.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/imgui_vertex.dxbc.h"
-#include "compiled_shaders/imgui_pixel.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/imgui_vertex.dxil.h"
 #include "compiled_shaders/imgui_pixel.dxil.h"
@@ -142,7 +138,7 @@ bool ImGui_NVRHI::init(nvrhi::IDevice* device, std::shared_ptr<ShaderFactory> sh
         { "COLOR",    nvrhi::Format::RGBA8_UNORM, 1, 0, offsetof(ImDrawVert,col), sizeof(ImDrawVert), false },
     };
 
-    shaderAttribLayout = m_device->createInputLayout(vertexAttribLayout, sizeof(vertexAttribLayout) / sizeof(vertexAttribLayout[0]), vertexShader);
+    shaderAttribLayout = m_device->createInputLayout(vertexAttribLayout, sizeof(vertexAttribLayout) / sizeof(vertexAttribLayout[0]));
 
     // create PSO
     {

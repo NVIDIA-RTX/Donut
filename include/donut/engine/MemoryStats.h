@@ -47,11 +47,11 @@ namespace donut::engine
     };
 
     // Returns backing-buffer memory requirements, not residency or unique heap allocation bytes.
-    // Pass the resource's owning device. Unsupported queries leave outBytes unchanged;
+    // Null resources and unsupported queries leave outBytes unchanged;
     // descriptor capacity remains separately available.
-    bool tryGetResourceAllocationBytes(nvrhi::IDevice* device, nvrhi::IResource* resource, uint64_t& outBytes);
+    bool tryGetResourceAllocationBytes(nvrhi::IResource* resource, uint64_t& outBytes);
 
     // Deduplicates buffers within each category. Shared heaps and cross-category aliases need
     // application-specific attribution rather than summing these requirements as physical memory.
-    SceneGeometryMemoryStats getSceneGeometryMemoryStats(nvrhi::IDevice* device, const Scene& scene);
+    SceneGeometryMemoryStats getSceneGeometryMemoryStats(const Scene& scene);
 }

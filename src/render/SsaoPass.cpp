@@ -30,11 +30,6 @@
 #include <nvrhi/utils.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/ssao_blur_cs.dxbc.h"
-#include "compiled_shaders/passes/ssao_compute_cs.dxbc.h"
-#include "compiled_shaders/passes/ssao_deinterleave_cs.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/ssao_blur_cs.dxil.h"
 #include "compiled_shaders/passes/ssao_compute_cs.dxil.h"
