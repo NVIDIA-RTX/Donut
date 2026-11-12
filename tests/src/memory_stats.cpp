@@ -4,7 +4,6 @@
 #include <donut/engine/MemoryStats.h>
 #include <donut/engine/Scene.h>
 #include <donut/engine/ShaderFactory.h>
-#include <nvrhi/d3d11.h>
 #include <nvrhi/d3d12.h>
 #if TEST_VALIDATION
 #include <nvrhi/validation.h>
@@ -55,15 +54,10 @@ static void expectEmpty(const SceneGeometryMemoryStats& stats)
     expectUsage(stats.indexBuffers, 0, 0, 0, 0);
 }
 
-static uint64_t checkAllocation(nvrhi::IDevice* device, nvrhi::IBuffer* buffer, bool supported)
+static uint64_t checkAllocation(nvrhi::IDevice* device, nvrhi::IBuffer* buffer)
 {
     uint64_t bytes = 123;
-    check(tryGetResourceAllocationBytes(device, buffer, bytes) == supported, "allocation availability");
-    if (!supported)
-    {
-        check(bytes == 123, "D3D11 optional query preserves output without legacy assertion");
-        return 0;
-    }
+    check(tryGetResourceAllocationBytes(buffer, bytes), "allocation availability");
 
     ID3D12Device* nativeDevice = device->getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
     ID3D12Resource* nativeBuffer = buffer->getNativeObject(nvrhi::ObjectTypes::D3D12_Resource);
@@ -78,25 +72,30 @@ static uint64_t checkAllocation(nvrhi::IDevice* device, nvrhi::IBuffer* buffer, 
 
 static void runScenarios(nvrhi::IDevice* device, const char* shaderPath)
 {
-    const bool supported = device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D12;
     auto a = device->createBuffer(nvrhi::BufferDesc().setByteSize(1024));
     auto b = device->createBuffer(nvrhi::BufferDesc().setByteSize(2048));
     auto c = device->createBuffer(nvrhi::BufferDesc().setByteSize(4096));
     check(a && b && c, "real native buffers");
-    const uint64_t aBytes = checkAllocation(device, a, supported);
-    const uint64_t bBytes = checkAllocation(device, b, supported);
-    const uint64_t cBytes = checkAllocation(device, c, supported);
-    std::puts("PASS: real allocation versus descriptor capacity / D3D11 unavailable");
+    const uint64_t aBytes = checkAllocation(device, a);
+    const uint64_t bBytes = checkAllocation(device, b);
+    const uint64_t cBytes = checkAllocation(device, c);
+    std::puts("PASS: real allocation versus descriptor capacity");
 
     uint64_t sentinel = 987;
-    check(!tryGetResourceAllocationBytes(nullptr, a, sentinel) && sentinel == 987, "null device preserves output");
-    check(!tryGetResourceAllocationBytes(device, nullptr, sentinel) && sentinel == 987, "null resource preserves output");
-    check(!tryGetResourceAllocationBytes(device, device, sentinel) && sentinel == 987, "unsupported resource preserves output");
+    check(!tryGetResourceAllocationBytes(nullptr, sentinel) && sentinel == 987, "null resource preserves output");
+    check(!tryGetResourceAllocationBytes(device, sentinel) && sentinel == 987, "unsupported resource preserves output");
     auto texture = device->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(nvrhi::Format::RGBA8_UNORM));
     check(texture != nullptr, "create unsupported texture");
-    check(!tryGetResourceAllocationBytes(device, texture, sentinel) && sentinel == 987,
+    check(!tryGetResourceAllocationBytes(texture, sentinel) && sentinel == 987,
         "unsupported texture preserves output without assertion");
-    std::puts("PASS: null, non-memory resource and texture output preservation");
+    auto unsupportedA = device->createBuffer(nvrhi::BufferDesc().setByteSize(1024)
+        .setIsConstantBuffer(true).setIsVolatile(true).setMaxVersions(4));
+    auto unsupportedB = device->createBuffer(nvrhi::BufferDesc().setByteSize(2048)
+        .setIsConstantBuffer(true).setIsVolatile(true).setMaxVersions(4));
+    check(unsupportedA && unsupportedB, "create buffers with unsupported allocation queries");
+    check(!tryGetResourceAllocationBytes(unsupportedA, sentinel) && sentinel == 987,
+        "unsupported volatile buffer preserves output");
+    std::puts("PASS: null, non-memory resource, texture and volatile buffer output preservation");
 
     auto fs = std::make_shared<donut::vfs::RootFileSystem>();
     fs->mount("/donut", std::filesystem::path(shaderPath));
@@ -117,7 +116,7 @@ static void runScenarios(nvrhi::IDevice* device, const char* shaderPath)
     expectEmpty(scene.getGeometryMemoryStats());
     partial->buffers->vertexBuffer = a;
     auto stats = scene.getGeometryMemoryStats();
-    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, supported ? 0 : 1);
+    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, 0);
     expectUsage(stats.indexBuffers, 0, 0, 0, 0);
     graph->Detach(partialNode);
     expectEmpty(scene.getGeometryMemoryStats());
@@ -138,32 +137,44 @@ static void runScenarios(nvrhi::IDevice* device, const char* shaderPath)
     aliases->buffers->indexBuffer = a; // Same handle also counts in the index category.
     auto crossCategory = graph->AttachLeafNode(root, std::make_shared<MeshInstance>(aliases));
     stats = scene.getGeometryMemoryStats();
-    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, supported ? 0 : 1);
-    expectUsage(stats.indexBuffers, 3072, aBytes + bBytes, 2, supported ? 0 : 2);
-    auto unknown = getSceneGeometryMemoryStats(nullptr, scene);
+    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, 0);
+    expectUsage(stats.indexBuffers, 3072, aBytes + bBytes, 2, 0);
+    // Volatile buffers stand in for geometry resources whose allocation query is unavailable.
+    mesh->buffers->vertexBuffer = unsupportedA;
+    mesh->buffers->indexBuffer = unsupportedB;
+    aliases->buffers->vertexBuffer = unsupportedA;
+    aliases->buffers->indexBuffer = unsupportedA;
+    auto unknown = getSceneGeometryMemoryStats(scene);
     expectUsage(unknown.vertexBuffers, 1024, 0, 1, 1);
     expectUsage(unknown.indexBuffers, 3072, 0, 2, 2);
+    mesh->buffers->indexBuffer = b;
+    unknown = scene.getGeometryMemoryStats();
+    expectUsage(unknown.vertexBuffers, 1024, 0, 1, 1);
+    expectUsage(unknown.indexBuffers, 3072, bBytes, 2, 1);
+    mesh->buffers->vertexBuffer = a;
+    aliases->buffers->vertexBuffer = a;
+    aliases->buffers->indexBuffer = a;
     std::puts("PASS: shared geometry deduplication, cross-category attribution, unknown versus zero");
 
     aliases->buffers->vertexBuffer = c;
     stats = scene.getGeometryMemoryStats();
-    expectUsage(stats.vertexBuffers, 5120, aBytes + cBytes, 2, supported ? 0 : 2);
-    expectUsage(stats.indexBuffers, 3072, aBytes + bBytes, 2, supported ? 0 : 2);
+    expectUsage(stats.vertexBuffers, 5120, aBytes + cBytes, 2, 0);
+    expectUsage(stats.indexBuffers, 3072, aBytes + bBytes, 2, 0);
     mesh->buffers->indexBuffer = nullptr;
     stats = scene.getGeometryMemoryStats();
-    expectUsage(stats.vertexBuffers, 5120, aBytes + cBytes, 2, supported ? 0 : 2);
-    expectUsage(stats.indexBuffers, 1024, aBytes, 1, supported ? 0 : 1);
+    expectUsage(stats.vertexBuffers, 5120, aBytes + cBytes, 2, 0);
+    expectUsage(stats.indexBuffers, 1024, aBytes, 1, 0);
     graph->Detach(crossCategory);
     stats = scene.getGeometryMemoryStats();
-    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, supported ? 0 : 1);
+    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, 0);
     expectUsage(stats.indexBuffers, 0, 0, 0, 0);
     graph->Detach(first);
     graph->Detach(repeated);
     stats = scene.getGeometryMemoryStats(); // Shared mesh still retains the buffer.
-    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, supported ? 0 : 1);
+    expectUsage(stats.vertexBuffers, 1024, aBytes, 1, 0);
     graph->Detach(shared);
     expectEmpty(scene.getGeometryMemoryStats());
-    expectEmpty(getSceneGeometryMemoryStats(nullptr, scene));
+    expectEmpty(getSceneGeometryMemoryStats(scene));
     std::puts("PASS: replacement and removal recompute totals without stale state");
 }
 
@@ -184,7 +195,7 @@ static void runDevice(nvrhi::IDevice* device, Messages& messages, const char* sh
 
 int main(int argc, char** argv)
 {
-    // Keep failures headless too, including a regression into D3D11's legacy assert.
+    // Keep failures headless too.
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 #ifdef _MSC_VER
     _set_error_mode(_OUT_TO_STDERR);
@@ -196,22 +207,10 @@ int main(int argc, char** argv)
 #endif
     try
     {
-        check(argc == 3, "usage: test_memory_stats d3d11|d3d12 shader-directory");
+        check(argc == 3, "usage: test_memory_stats d3d12 shader-directory");
         Messages messages;
         const std::string backend = argv[1];
-        if (backend == "d3d11")
-        {
-            ComPtr<ID3D11Device> native;
-            ComPtr<ID3D11DeviceContext> context;
-            check(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
-                D3D11_SDK_VERSION, &native, nullptr, &context)), "D3D11 WARP device");
-            nvrhi::d3d11::DeviceDesc desc;
-            desc.context = context.Get();
-            desc.messageCallback = &messages;
-            auto device = nvrhi::d3d11::createDevice(desc);
-            runDevice(device, messages, argv[2]);
-        }
-        else if (backend == "d3d12")
+        if (backend == "d3d12")
         {
             ComPtr<IDXGIFactory4> factory;
             ComPtr<IDXGIAdapter> adapter;

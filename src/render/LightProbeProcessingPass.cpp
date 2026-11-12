@@ -27,13 +27,6 @@
 #include <donut/engine/View.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/light_probe_cubemap_gs.dxbc.h"
-#include "compiled_shaders/passes/light_probe_diffuse_probe_ps.dxbc.h"
-#include "compiled_shaders/passes/light_probe_environment_brdf_ps.dxbc.h"
-#include "compiled_shaders/passes/light_probe_mip_ps.dxbc.h"
-#include "compiled_shaders/passes/light_probe_specular_probe_ps.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/light_probe_cubemap_gs.dxil.h"
 #include "compiled_shaders/passes/light_probe_diffuse_probe_ps.dxil.h"

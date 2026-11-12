@@ -28,9 +28,6 @@
 #include <donut/core/math/math.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/environment_map_ps.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/environment_map_ps.dxil.h"
 #endif

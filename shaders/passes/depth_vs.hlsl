@@ -44,14 +44,8 @@ void input_assembler(
     o_texCoord = i_texCoord;
 }
 
-// Use a raw buffer on DX11 to avoid adding the StructuredBuffer flag to the instance buffer.
-// On DX11, a structured buffer cannot be used as a vertex buffer, and there should be compatibility with other passes.
 // On DX12, using a structured buffer results in more optimal code being generated.
-#ifdef TARGET_D3D11
-ByteAddressBuffer t_Instances : REGISTER_SRV(DEPTH_BINDING_INSTANCE_BUFFER, DEPTH_SPACE_INPUT);
-#else
 StructuredBuffer<InstanceData> t_Instances : REGISTER_SRV(DEPTH_BINDING_INSTANCE_BUFFER, DEPTH_SPACE_INPUT);
-#endif
 ByteAddressBuffer t_Vertices : REGISTER_SRV(DEPTH_BINDING_VERTEX_BUFFER, DEPTH_SPACE_INPUT);
 
 DECLARE_PUSH_CONSTANTS(DepthPushConstants, g_Push, DEPTH_BINDING_PUSH_CONSTANTS, DEPTH_SPACE_INPUT);
@@ -68,11 +62,7 @@ void buffer_loads(
     i_instance += g_Push.startInstanceLocation;
     i_vertex += g_Push.startVertexLocation;
 
-#ifdef TARGET_D3D11
-    const InstanceData instance = LoadInstanceData(t_Instances, i_instance * c_SizeOfInstanceData);
-#else
     const InstanceData instance = t_Instances[i_instance];
-#endif
 
     float3 pos = asfloat(t_Vertices.Load3(g_Push.positionOffset + i_vertex * c_SizeOfPosition));
     float2 texCoord = asfloat(t_Vertices.Load2(g_Push.texCoordOffset + i_vertex * c_SizeOfTexcoord));

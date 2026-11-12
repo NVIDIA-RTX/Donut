@@ -72,8 +72,6 @@
 #include <donut/core/log.h>
 #include <donut/core/vfs/VFS.h>
 
-#define D3D11_RESOURCE_MISC_TEXTURECUBE 0x4
-
 using namespace donut::vfs;
 using namespace donut::engine::dds;
 
@@ -662,7 +660,7 @@ namespace donut::engine
                 break;
 
             case DDS_DIMENSION_TEXTURE2D:
-                if (d3d10ext->miscFlag & D3D11_RESOURCE_MISC_TEXTURECUBE)
+                if (d3d10ext->miscFlag & DDS_RESOURCE_MISC_TEXTURECUBE)
                 {
                     textureInfo.arraySize = d3d10ext->arraySize * 6;
                     textureInfo.dimension = d3d10ext->arraySize > 1 ? nvrhi::TextureDimension::TextureCubeArray : nvrhi::TextureDimension::TextureCube;
@@ -892,7 +890,7 @@ namespace donut::engine
         if (textureDesc.dimension == nvrhi::TextureDimension::TextureCube || textureDesc.dimension == nvrhi::TextureDimension::TextureCubeArray)
         {
             dx10header.arraySize /= 6;
-            dx10header.miscFlag |= D3D11_RESOURCE_MISC_TEXTURECUBE;
+            dx10header.miscFlag |= DDS_RESOURCE_MISC_TEXTURECUBE;
         }
 
         for (const FormatMapping& mapping : g_FormatMappings)

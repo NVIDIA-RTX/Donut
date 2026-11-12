@@ -338,7 +338,7 @@ extern DECLSPEC_SELECTANY const DDS_PIXELFORMAT DDSPF_DX10 =
 
 #define DDS_FLAGS_VOLUME 0x00200000 // DDSCAPS2_VOLUME
 
-// Subset here matches D3D10_RESOURCE_DIMENSION and D3D11_RESOURCE_DIMENSION
+// Subset here matches D3D10_RESOURCE_DIMENSION
 enum DDS_RESOURCE_DIMENSION
 {
     DDS_DIMENSION_TEXTURE1D	= 2,
@@ -346,7 +346,7 @@ enum DDS_RESOURCE_DIMENSION
     DDS_DIMENSION_TEXTURE3D	= 4,
 };
 
-// Subset here matches D3D10_RESOURCE_MISC_FLAG and D3D11_RESOURCE_MISC_FLAG
+// Subset here matches D3D10_RESOURCE_MISC_FLAG
 enum DDS_RESOURCE_MISC_FLAG
 {
     DDS_RESOURCE_MISC_TEXTURECUBE = 0x4L,
@@ -379,7 +379,7 @@ struct DDS_HEADER_DXT10
 {
     DXGI_FORMAT     dxgiFormat;
     uint32_t        resourceDimension;
-    uint32_t        miscFlag; // see D3D11_RESOURCE_MISC_FLAG
+    uint32_t        miscFlag; // see DDS_RESOURCE_MISC_FLAG
     uint32_t        arraySize;
     uint32_t        miscFlags2; // see DDS_MISC_FLAGS2
 };

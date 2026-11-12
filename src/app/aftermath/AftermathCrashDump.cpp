@@ -140,8 +140,8 @@ uint64_t donut::app::AftermathCrashDump::GetShaderHashForBinary(std::pair<const 
         return hash.hash;
     }
 #endif
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
-    if (api == nvrhi::GraphicsAPI::D3D11 || api == nvrhi::GraphicsAPI::D3D12)
+#if DONUT_WITH_DX12
+    if (api == nvrhi::GraphicsAPI::D3D12)
     {
         D3D12_SHADER_BYTECODE dxil = {};
         dxil.pShaderBytecode = shaderBinary.first;
@@ -164,7 +164,7 @@ void donut::app::AftermathCrashDump::InitializeAftermathCrashDump(AftermathCrash
     }
 
     uint32_t watchedApis = GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_None;
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
     watchedApis |= GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_DX;
 #endif
 #if DONUT_WITH_VULKAN

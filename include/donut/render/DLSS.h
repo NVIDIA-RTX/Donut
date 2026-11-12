@@ -122,10 +122,6 @@ namespace donut::render
 
         void ComputeExposure(nvrhi::ICommandList* commandList, nvrhi::IBuffer* toneMapperExposureBuffer, float exposureScale);
         
-    #if DONUT_WITH_DX11
-        static std::unique_ptr<DLSS> CreateDX11(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaderFactory,
-            std::string const& directoryWithExecutable, uint32_t applicationID);
-    #endif
     #if DONUT_WITH_DX12
         static std::unique_ptr<DLSS> CreateDX12(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaderFactory,
             std::string const& directoryWithExecutable, uint32_t applicationID);

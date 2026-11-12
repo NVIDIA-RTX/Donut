@@ -92,7 +92,12 @@ if (DONUT_WITH_NVRHI)
     donut_check_float_charconv()
 endif()
 
-cmake_dependent_option(DONUT_WITH_DX11 "Enable the DX11 version of Donut" ON "WIN32" OFF)
+if(DONUT_WITH_DX11)
+    message(FATAL_ERROR
+        "DONUT_WITH_DX11=ON is no longer supported. Use DONUT_WITH_DX12 or DONUT_WITH_VULKAN. "
+        "For an existing build directory, reconfigure with -DDONUT_WITH_DX11=OFF "
+        "-DNVRHI_WITH_DX11=OFF to clear both legacy settings.")
+endif()
 cmake_dependent_option(DONUT_WITH_DX12 "Enable the DX12 version of Donut" ON "WIN32" OFF)
 option(DONUT_WITH_VULKAN "Enable the Vulkan version of Donut" ON)
 option(DONUT_WITH_AFTERMATH "Enable Aftermath crash dump generation with Donut" OFF)
@@ -149,7 +154,7 @@ endif()
 add_subdirectory(thirdparty)
 
 if (NOT TARGET ShaderMake)
-    option(SHADERMAKE_FIND_FXC "" "${DONUT_WITH_DX11}")
+    option(SHADERMAKE_FIND_FXC "" OFF)
     if (DONUT_WITH_DX12 OR DONUT_WITH_VULKAN)
         # Ask ShaderMake to download a build of DXC if we're building for DX12 or Vulkan,
         # to have something in case Vulkan SDK is not installed.
@@ -166,7 +171,6 @@ if (NOT TARGET ShaderMake)
 endif()
 
 if (DONUT_WITH_NVRHI)
-    set(NVRHI_WITH_DX11 "${DONUT_WITH_DX11}" CACHE BOOL "" FORCE)
     set(NVRHI_WITH_DX12 "${DONUT_WITH_DX12}" CACHE BOOL "" FORCE)
     set(NVRHI_WITH_VULKAN "${DONUT_WITH_VULKAN}" CACHE BOOL "" FORCE)
     set(NVRHI_WITH_AFTERMATH "${DONUT_WITH_AFTERMATH}" CACHE BOOL "" FORCE)

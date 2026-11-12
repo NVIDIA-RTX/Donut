@@ -132,10 +132,6 @@ private:
     nvrhi::GraphicsAPI m_api = nvrhi::GraphicsAPI::D3D12;
     nvrhi::IDevice* m_device = nullptr;
 
-#ifdef DONUT_WITH_DX11
-    LUID m_d3d11Luid = {};
-#endif
-
     bool m_dlssAvailable = false;
     bool m_nisAvailable = false;
     bool m_deepdvcAvailable = false;
@@ -169,9 +165,9 @@ public:
     void PresentEnd(DeviceManager& manager) override;
 
     bool InitializePreDevice(nvrhi::GraphicsAPI api, int appId, const bool checkSig = true, const bool enableLog = false);
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
     bool SetD3DDevice(IUnknown* nativeDevice);
-    bool InitializeDeviceDX(nvrhi::IDevice *device, AdapterInfo::LUID* pAdapterIdDx11 = nullptr);
+    bool InitializeDeviceDX(nvrhi::IDevice *device);
     // In-place slUpgradeInterface of a raw pointer
     template<typename T>
     static inline bool UpgradeInterface(T*& interfacePointer)
@@ -218,7 +214,7 @@ public:
 
     void Shutdown();
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
     uint32_t FindBestAdapterDX();
 #endif
 

@@ -26,9 +26,6 @@
 #include <donut/engine/ShaderFactory.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/dlss_exposure_cs.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/dlss_exposure_cs.dxil.h"
 #endif
@@ -127,12 +124,6 @@ void DLSS::ComputeExposure(nvrhi::ICommandList* commandList, nvrhi::IBuffer* ton
 {
     switch(device->getGraphicsAPI())
     {
-    case nvrhi::GraphicsAPI::D3D11:
-        #if DONUT_WITH_DX11
-        return DLSS::CreateDX11(device, shaderFactory, directoryWithExecutable, applicationID);
-        #else
-        return nullptr;
-        #endif
     case nvrhi::GraphicsAPI::D3D12:
         #if DONUT_WITH_DX12
         return DLSS::CreateDX12(device, shaderFactory, directoryWithExecutable, applicationID);

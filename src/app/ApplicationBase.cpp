@@ -158,8 +158,6 @@ const char* donut::app::GetShaderTypeName(nvrhi::GraphicsAPI api)
 {
     switch (api)
     {
-    case nvrhi::GraphicsAPI::D3D11:
-        return "dxbc";
     case nvrhi::GraphicsAPI::D3D12:
         return "dxil";
     case nvrhi::GraphicsAPI::VULKAN:
@@ -255,10 +253,18 @@ nvrhi::GraphicsAPI donut::app::GetGraphicsAPIFromCommandLine(int argc, const cha
     for (int n = 1; n < argc; n++)
     {
         const char* arg = argv[n];
-
         if (!strcmp(arg, "-d3d11") || !strcmp(arg, "-dx11") || !strcmp(arg, "--d3d11") || !strcmp(arg, "--dx11"))
-            return nvrhi::GraphicsAPI::D3D11;
-        else if (!strcmp(arg, "-d3d12") || !strcmp(arg, "-dx12") || !strcmp(arg, "--d3d12") || !strcmp(arg, "--dx12"))
+        {
+            log::error("DX11 is not supported");
+            return static_cast<nvrhi::GraphicsAPI>(0); // Reserved, unsupported API value.
+        }
+    }
+
+    for (int n = 1; n < argc; n++)
+    {
+        const char* arg = argv[n];
+
+        if (!strcmp(arg, "-d3d12") || !strcmp(arg, "-dx12") || !strcmp(arg, "--d3d12") || !strcmp(arg, "--dx12"))
             return nvrhi::GraphicsAPI::D3D12;
         else if(!strcmp(arg, "-vk") || !strcmp(arg, "-vulkan") || !strcmp(arg, "--vk") || !strcmp(arg, "--vulkan"))
             return nvrhi::GraphicsAPI::VULKAN;
@@ -268,8 +274,6 @@ nvrhi::GraphicsAPI donut::app::GetGraphicsAPIFromCommandLine(int argc, const cha
     return nvrhi::GraphicsAPI::D3D12;
 #elif DONUT_WITH_VULKAN
     return nvrhi::GraphicsAPI::VULKAN;
-#elif DONUT_WITH_DX11
-    return nvrhi::GraphicsAPI::D3D11;
 #else
     #error "No Graphics API defined"
 #endif

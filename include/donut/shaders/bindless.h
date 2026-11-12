@@ -79,7 +79,7 @@ static const uint c_SizeOfJointIndices = 8;
 static const uint c_SizeOfJointWeights = 16;
 static const uint c_SizeOfCurveRadius = 4;
 
-// Define the sizes of these structures because FXC doesn't support sizeof(x)
+// Sizes of the shader-visible structures in bytes.
 static const uint c_SizeOfGeometryData = 4*16;
 static const uint c_SizeOfInstanceData = 7*16;
 static const uint c_SizeOfMaterialConstants = 13*16;

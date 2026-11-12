@@ -57,9 +57,6 @@ freely, subject to the following restrictions:
 #include <thread>
 #include <sstream>
 
-#if DONUT_WITH_DX11
-#include <d3d11.h>
-#endif
 
 #if DONUT_WITH_DX12
 #include <d3d12.h>
@@ -1173,10 +1170,6 @@ donut::app::DeviceManager* donut::app::DeviceManager::Create(nvrhi::GraphicsAPI 
 {
     switch (api)
     {
-#if DONUT_WITH_DX11
-    case nvrhi::GraphicsAPI::D3D11:
-        return CreateD3D11();
-#endif
 #if DONUT_WITH_DX12
     case nvrhi::GraphicsAPI::D3D12:
         return CreateD3D12();

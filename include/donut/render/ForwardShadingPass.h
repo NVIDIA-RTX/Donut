@@ -142,7 +142,6 @@ namespace donut::render
         nvrhi::BufferHandle m_ForwardViewCB;
         nvrhi::BufferHandle m_ForwardLightCB;
         bool m_TrackLiveness = true;
-        bool m_IsDX11 = false;
         bool m_UseInputAssembler = false;
         std::mutex m_Mutex;
 
@@ -156,7 +155,8 @@ namespace donut::render
         virtual nvrhi::ShaderHandle CreateVertexShader(engine::ShaderFactory& shaderFactory, const CreateParameters& params);
         virtual nvrhi::ShaderHandle CreateGeometryShader(engine::ShaderFactory& shaderFactory, const CreateParameters& params);
         virtual nvrhi::ShaderHandle CreatePixelShader(engine::ShaderFactory& shaderFactory, const CreateParameters& params, bool transmissiveMaterial);
-        virtual nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params);
+        virtual nvrhi::InputLayoutHandle CreateInputLayout(const CreateParameters& params);
+        virtual nvrhi::InputLayoutHandle CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params) = delete;
         virtual nvrhi::BindingLayoutHandle CreateViewBindingLayout();
         virtual nvrhi::BindingSetHandle CreateViewBindingSet();
         virtual nvrhi::BindingLayoutHandle CreateShadingBindingLayout();
