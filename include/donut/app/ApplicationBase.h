@@ -84,7 +84,7 @@ namespace donut::app
 	// searches path for scene files (traverses direct subdirectories too if 'subdirs' is true)
 	std::vector<std::string> FindScenes(vfs::IFileSystem& fs, std::filesystem::path const& path);
 
-    // returns the name of the subdirectory with shaders, i.e. "dxil", "dxbc" or "spirv" - depending on the API and build settings.
+    // returns the name of the subdirectory with shaders, i.e. "dxil" or "spirv" - depending on the API and build settings.
     const char* GetShaderTypeName(nvrhi::GraphicsAPI api);
 
 	// searches upward from 'startPath' for a directory containing the compiled shader 'baseFileName'
@@ -98,7 +98,7 @@ namespace donut::app
 	static constexpr char const* env_donut_media_path = "DONUT_MEDIA_PATH";
 	std::filesystem::path FindMediaFolder(const std::filesystem::path& name = "media");
     
-	// parse args for flags: -d3d11, -dx11, -d3d12, -dx12, -vulkan, -vk
+	// Parse -d3d12, -dx12, -vulkan and -vk; legacy DX11 options return an unsupported API value.
     nvrhi::GraphicsAPI GetGraphicsAPIFromCommandLine(int argc, const char* const* argv);
 
     // searches for a given substring in the list of scenes, returns that name if found;

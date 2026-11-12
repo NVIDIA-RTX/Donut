@@ -49,12 +49,8 @@ freely, subject to the following restrictions:
 
 #pragma once
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
 #include <DXGI.h>
-#endif
-
-#if DONUT_WITH_DX11
-#include <d3d11.h>
 #endif
 
 #if DONUT_WITH_DX12
@@ -185,7 +181,7 @@ namespace donut::app
         bool enableComputeQueue = false;
         bool enableCopyQueue = false;
 
-        // Index of the adapter (DX11, DX12) or physical device (Vk) on which to initialize the device.
+        // Index of the adapter (DX12) or physical device (Vk) on which to initialize the device.
         // Negative values mean automatic detection.
         // The order of indices matches that returned by DeviceManager::EnumerateAdapters.
         int adapterIndex = -1;
@@ -208,7 +204,7 @@ namespace donut::app
 
         nvrhi::IMessageCallback *messageCallback = nullptr;
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
         DXGI_USAGE swapChainUsage = DXGI_USAGE_SHADER_INPUT | DXGI_USAGE_RENDER_TARGET_OUTPUT;
         D3D_FEATURE_LEVEL featureLevel = D3D_FEATURE_LEVEL_11_1;
 #endif
@@ -247,7 +243,7 @@ namespace donut::app
         std::optional<UUID> uuid;
         std::optional<LUID> luid;
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
         nvrhi::RefCountPtr<IDXGIAdapter> dxgiAdapter;
 #endif
 #if DONUT_WITH_VULKAN
@@ -434,7 +430,6 @@ namespace donut::app
 #endif
 
     private:
-        static DeviceManager* CreateD3D11();
         static DeviceManager* CreateD3D12();
         static DeviceManager* CreateVK();
 

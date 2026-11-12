@@ -34,7 +34,7 @@ file(GLOB donut_app_vr_src
 add_library(donut_app STATIC EXCLUDE_FROM_ALL ${donut_app_src})
 target_include_directories(donut_app PUBLIC include)
 
-#link streamline since we need to link before d3d11, d3d12, dxgi functions
+#link streamline since we need to link before d3d12, dxgi functions
 if(DONUT_WITH_STREAMLINE)
 target_sources(donut_app PRIVATE src/app/streamline/StreamlineIntegration.cpp)
 target_include_directories(donut_app PRIVATE src/app/streamline/)
@@ -78,14 +78,6 @@ endif() #DONUT_WITH_STREAMLINE
 
 target_link_libraries(donut_app donut_core donut_engine glfw imgui)
 
-if(DONUT_WITH_DX11)
-    target_sources(donut_app PRIVATE src/app/dx11/DeviceManager_DX11.cpp)
-    if (NOT NVRHI_BUILD_SHARED)
-        target_link_libraries(donut_app nvrhi_d3d11)
-    endif()
-    target_link_libraries(donut_app d3d11 dxgi dxguid)
-endif()
-
 if(DONUT_WITH_DX12)
     target_sources(donut_app PRIVATE src/app/dx12/DeviceManager_DX12.cpp)
     if (NOT NVRHI_BUILD_SHARED)
@@ -113,7 +105,7 @@ if (WIN32)
     target_compile_definitions(donut_app PRIVATE DONUT_FORCE_DISCRETE_GPU=$<BOOL:${DONUT_FORCE_DISCRETE_GPU}>)
 endif()
 
-target_link_libraries(donut_app nvrhi) # needs to come after nvrhi_d3d11 etc. for link order
+target_link_libraries(donut_app nvrhi) # needs to come after the backend libraries for link order
 
 add_dependencies(donut_app donut_shaders)
 

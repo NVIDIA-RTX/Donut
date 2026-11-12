@@ -44,10 +44,6 @@
 #include <dxgi.h>
 #include <dxgi1_5.h>
 
-#if DONUT_WITH_DX11
-#include <d3d11.h>
-#include <nvrhi/d3d11.h>
-#endif
 #if DONUT_WITH_DX12
 #include <d3d12.h>
 #include <nvrhi/d3d12.h>
@@ -275,9 +271,6 @@ bool StreamlineIntegration::InitializePreDevice(nvrhi::GraphicsAPI api, int appI
 
     switch (api)
     {
-    case (nvrhi::GraphicsAPI::D3D11):
-        pref.renderAPI = sl::RenderAPI::eD3D11;
-        break;
     case (nvrhi::GraphicsAPI::D3D12):
         pref.renderAPI = sl::RenderAPI::eD3D12;
         break;
@@ -312,7 +305,7 @@ bool StreamlineIntegration::InitializePreDevice(nvrhi::GraphicsAPI api, int appI
     return true;
 }
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
 bool StreamlineIntegration::SetD3DDevice(IUnknown* nativeDevice)
 {
     bool result = successCheck(slSetD3DDevice(nativeDevice), "slSetD3DDevice");
@@ -324,25 +317,17 @@ bool StreamlineIntegration::SetD3DDevice(IUnknown* nativeDevice)
 }
 #endif
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
-bool StreamlineIntegration::InitializeDeviceDX(nvrhi::IDevice *device, AdapterInfo::LUID *pAdapterIdDx11)
+#if DONUT_WITH_DX12
+bool StreamlineIntegration::InitializeDeviceDX(nvrhi::IDevice *device)
 {
     m_device = device;
-
-#if DONUT_WITH_DX11
-    if (m_api == nvrhi::GraphicsAPI::D3D11 && pAdapterIdDx11)
-    {
-        assert(pAdapterIdDx11->size() == sizeof(m_d3d11Luid));
-        memcpy(&m_d3d11Luid, pAdapterIdDx11->data(), pAdapterIdDx11->size());
-    }
-#endif
 
     UpdateFeatureAvailable();
     return true;
 }
 #endif
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
 bool StreamlineIntegration::UpgradeInterface(IUnknown*& interfacePointer)
 {
     IUnknown* nativeInterface = interfacePointer;
@@ -416,13 +401,13 @@ uint32_t StreamlineIntegration::CheckNumSupportedFeatures(const sl::AdapterInfo 
     return supportedSLFeatureCnt;
 }
 
-#if DONUT_WITH_DX11 || DONUT_WITH_DX12
+#if DONUT_WITH_DX12
 uint32_t StreamlineIntegration::FindBestAdapterDX()
 {
     uint32_t foundAdapter = 0;
     int maxSLSupportedFeatures = -1;
 
-    if (m_api == nvrhi::GraphicsAPI::D3D11 || m_api == nvrhi::GraphicsAPI::D3D12)
+    if (m_api == nvrhi::GraphicsAPI::D3D12)
     {
         IDXGIFactory1* DXGIFactory;
         HRESULT hres = CreateDXGIFactory1(IID_PPV_ARGS(&DXGIFactory));
@@ -531,13 +516,6 @@ void StreamlineIntegration::UpdateFeatureAvailable()
 {
     sl::AdapterInfo adapterInfo;
 
-#if DONUT_WITH_DX11
-    if (m_api == nvrhi::GraphicsAPI::D3D11)
-    {
-        adapterInfo.deviceLUID = (uint8_t*)&m_d3d11Luid;
-        adapterInfo.deviceLUIDSizeInBytes = sizeof(LUID);
-    }
-#endif
 #if DONUT_WITH_DX12
     if (m_api == nvrhi::GraphicsAPI::D3D12)
     {
@@ -1131,20 +1109,6 @@ sl::Resource StreamlineIntegration::AllocateResourceCallback(const sl::ResourceA
 
     if (isBuffer)
     {
-#if DONUT_WITH_DX11
-        if (Get().m_api == nvrhi::GraphicsAPI::D3D11)
-        {
-            D3D11_BUFFER_DESC* desc = (D3D11_BUFFER_DESC*)resDesc->desc;
-            ID3D11Device* pd3d11Device = (ID3D11Device*)device;
-            ID3D11Buffer* pbuffer;
-            bool success = SUCCEEDED(pd3d11Device->CreateBuffer(desc, nullptr, &pbuffer));
-            if (!success) log::error("Failed to create buffer in SL allocation callback");
-            res.type = resDesc->type;
-            res.native = pbuffer;
-
-        }
-#endif
-
 #if DONUT_WITH_DX12
         if (Get().m_api == nvrhi::GraphicsAPI::D3D12)
         {
@@ -1162,20 +1126,6 @@ sl::Resource StreamlineIntegration::AllocateResourceCallback(const sl::ResourceA
     }
     else
     {
-#if DONUT_WITH_DX11
-        if (Get().m_api == nvrhi::GraphicsAPI::D3D11)
-        {
-            D3D11_TEXTURE2D_DESC* desc = (D3D11_TEXTURE2D_DESC*)resDesc->desc;
-            ID3D11Device* pd3d11Device = (ID3D11Device*)device;
-            ID3D11Texture2D* ptexture;
-            bool success = SUCCEEDED(pd3d11Device->CreateTexture2D(desc, nullptr, &ptexture));
-            if (!success) log::error("Failed to create texture in SL allocation callback");
-            res.type = resDesc->type;
-            res.native = ptexture;
-
-        }
-#endif
-
 #if DONUT_WITH_DX12
         if (Get().m_api == nvrhi::GraphicsAPI::D3D12)
         {
@@ -1214,11 +1164,6 @@ void StreamlineIntegration::ReleaseResourceCallback(sl::Resource* resource, void
 
 nvrhi::Object StreamlineIntegration::GetNativeCommandList(nvrhi::ICommandList* commandList)
 {
-#if DONUT_WITH_DX11
-    if (m_api == nvrhi::GraphicsAPI::D3D11)
-        return m_device->getNativeObject(nvrhi::ObjectTypes::D3D11_DeviceContext);
-#endif
-
     if (commandList == nullptr)
     {
         log::error("Invalid command list!");
@@ -1283,12 +1228,6 @@ static void GetSLResource(
 
     switch (commandList->getDevice()->getGraphicsAPI())
     {
-#if DONUT_WITH_DX11
-    case nvrhi::GraphicsAPI::D3D11:
-        slResource = sl::Resource{ sl::ResourceType::eTex2d, inputTex->getNativeObject(nvrhi::ObjectTypes::D3D11_Resource), 0 };
-        break;
-#endif
-
 #if DONUT_WITH_DX12
     case nvrhi::GraphicsAPI::D3D12:
     {

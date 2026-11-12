@@ -28,10 +28,6 @@
 #include <array>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/joints_main_ps.dxbc.h"
-#include "compiled_shaders/passes/joints_main_vs.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/joints_main_ps.dxil.h"
 #include "compiled_shaders/passes/joints_main_vs.dxil.h"
@@ -83,7 +79,7 @@ namespace donut::render
                 .setOffset(offsetof(Vertex, color))
                 .setElementStride(sizeof(Vertex)),
         };
-        m_InputLayout = m_Device->createInputLayout(inputDescs, uint32_t(std::size(inputDescs)), m_VertexShader);
+        m_InputLayout = m_Device->createInputLayout(inputDescs, uint32_t(std::size(inputDescs)));
     }
 
     nvrhi::BufferHandle donut::render::JointsRenderPass::CreateVertexBuffer(uint32_t numVertices) const

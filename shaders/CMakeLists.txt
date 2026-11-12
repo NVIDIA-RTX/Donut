@@ -103,7 +103,7 @@ donut_compile_shaders_all_platforms(
     SHADERMAKE_OPTIONS ${shadermake_options}
 )
 
-# Mesh-shader framework shaders (AS/MS stages are not supported by DXBC/DX11)
+# Mesh-shader framework shaders
 
 set(donut_mesh_shader_sources
 	text3d.hlsl

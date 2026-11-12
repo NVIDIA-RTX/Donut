@@ -33,13 +33,6 @@
 #include <utility>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/cubemap_gs.dxbc.h"
-#include "compiled_shaders/passes/gbuffer_ps.dxbc.h"
-#include "compiled_shaders/passes/gbuffer_vs_input_assembler.dxbc.h"
-#include "compiled_shaders/passes/gbuffer_vs_buffer_loads.dxbc.h"
-#include "compiled_shaders/passes/material_id_ps.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/cubemap_gs.dxil.h"
 #include "compiled_shaders/passes/gbuffer_ps.dxil.h"
@@ -66,7 +59,6 @@ GBufferFillPass::GBufferFillPass(nvrhi::IDevice* device, std::shared_ptr<CommonR
     : m_Device(device)
     , m_CommonPasses(std::move(commonPasses))
 {
-    m_IsDX11 = m_Device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11;
 }
 
 void GBufferFillPass::Init(ShaderFactory& shaderFactory, const CreateParameters& params)
@@ -79,7 +71,7 @@ void GBufferFillPass::Init(ShaderFactory& shaderFactory, const CreateParameters&
         m_SupportedViewTypes = ViewType::Enum(m_SupportedViewTypes | ViewType::CUBEMAP);
     
     m_VertexShader = CreateVertexShader(shaderFactory, params);
-    m_InputLayout = CreateInputLayout(m_VertexShader, params);
+    m_InputLayout = CreateInputLayout(params);
     m_GeometryShader = CreateGeometryShader(shaderFactory, params);
     m_PixelShader = CreatePixelShader(shaderFactory, params, false);
     m_PixelShaderAlphaTested = CreatePixelShader(shaderFactory, params, true);
@@ -162,7 +154,7 @@ nvrhi::ShaderHandle GBufferFillPass::CreatePixelShader(ShaderFactory& shaderFact
     return shaderFactory.CreateAutoShader("donut/passes/gbuffer_ps.hlsl", "main", DONUT_MAKE_PLATFORM_SHADER(g_gbuffer_ps), &PixelShaderMacros, nvrhi::ShaderType::Pixel);
 }
 
-nvrhi::InputLayoutHandle GBufferFillPass::CreateInputLayout(nvrhi::IShader* vertexShader, const CreateParameters& params)
+nvrhi::InputLayoutHandle GBufferFillPass::CreateInputLayout(const CreateParameters& params)
 {
     if (params.useInputAssembler)
     {
@@ -180,7 +172,7 @@ nvrhi::InputLayoutHandle GBufferFillPass::CreateInputLayout(nvrhi::IShader* vert
             inputDescs.push_back(GetVertexAttributeDesc(VertexAttribute::PrevTransform, "PREV_TRANSFORM", 5));
         }
 
-        return m_Device->createInputLayout(inputDescs.data(), static_cast<uint32_t>(inputDescs.size()), vertexShader);
+        return m_Device->createInputLayout(inputDescs.data(), static_cast<uint32_t>(inputDescs.size()));
     }
 
     return nullptr;
@@ -389,9 +381,7 @@ nvrhi::BindingLayoutHandle GBufferFillPass::CreateInputBindingLayout()
     auto bindingLayoutDesc = nvrhi::BindingLayoutDesc()
         .setVisibility(nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel)
         .setRegisterSpaceAndDescriptorSet(GBUFFER_SPACE_INPUT)
-        .addItem(m_IsDX11
-            ? nvrhi::BindingLayoutItem::RawBuffer_SRV(GBUFFER_BINDING_INSTANCE_BUFFER)
-            : nvrhi::BindingLayoutItem::StructuredBuffer_SRV(GBUFFER_BINDING_INSTANCE_BUFFER))
+        .addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(GBUFFER_BINDING_INSTANCE_BUFFER))
         .addItem(nvrhi::BindingLayoutItem::RawBuffer_SRV(GBUFFER_BINDING_VERTEX_BUFFER))
         .addItem(nvrhi::BindingLayoutItem::PushConstants(GBUFFER_BINDING_PUSH_CONSTANTS, sizeof(GBufferPushConstants)));
         
@@ -401,9 +391,7 @@ nvrhi::BindingLayoutHandle GBufferFillPass::CreateInputBindingLayout()
 nvrhi::BindingSetHandle GBufferFillPass::CreateInputBindingSet(const BufferGroup* bufferGroup)
 {
     auto bindingSetDesc = nvrhi::BindingSetDesc()
-        .addItem(m_IsDX11
-            ? nvrhi::BindingSetItem::RawBuffer_SRV(GBUFFER_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer)
-            : nvrhi::BindingSetItem::StructuredBuffer_SRV(GBUFFER_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
+        .addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(GBUFFER_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
         .addItem(nvrhi::BindingSetItem::RawBuffer_SRV(GBUFFER_BINDING_VERTEX_BUFFER, bufferGroup->vertexBuffer))
         .addItem(nvrhi::BindingSetItem::PushConstants(GBUFFER_BINDING_PUSH_CONSTANTS, sizeof(GBufferPushConstants)));
 

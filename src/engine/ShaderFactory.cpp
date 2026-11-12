@@ -155,14 +155,11 @@ nvrhi::ShaderHandle ShaderFactory::CreateStaticShader(StaticShader shader, const
     return CreateStaticShader(shader, pDefines, nvrhi::ShaderDesc().setShaderType(shaderType));
 }
 
-nvrhi::ShaderHandle ShaderFactory::CreateStaticPlatformShader(StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc)
+nvrhi::ShaderHandle ShaderFactory::CreateStaticPlatformShader(StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc)
 {
     StaticShader shader;
     switch(m_Device->getGraphicsAPI())
     {
-        case nvrhi::GraphicsAPI::D3D11:
-            shader = dxbc;
-            break;
         case nvrhi::GraphicsAPI::D3D12:
             shader = dxil;
             break;
@@ -174,9 +171,9 @@ nvrhi::ShaderHandle ShaderFactory::CreateStaticPlatformShader(StaticShader dxbc,
     return CreateStaticShader(shader, pDefines, desc);
 }
 
-nvrhi::ShaderHandle ShaderFactory::CreateStaticPlatformShader(StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType)
+nvrhi::ShaderHandle ShaderFactory::CreateStaticPlatformShader(StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType)
 {
-    return CreateStaticPlatformShader(dxbc, dxil, spirv, pDefines, nvrhi::ShaderDesc().setShaderType(shaderType));
+    return CreateStaticPlatformShader(dxil, spirv, pDefines, nvrhi::ShaderDesc().setShaderType(shaderType));
 }
 
 nvrhi::ShaderLibraryHandle ShaderFactory::CreateStaticShaderLibrary(StaticShader shader, const std::vector<ShaderMacro>* pDefines)
@@ -222,23 +219,23 @@ nvrhi::ShaderLibraryHandle ShaderFactory::CreateStaticPlatformShaderLibrary(Stat
     return CreateStaticShaderLibrary(shader, pDefines);
 }
 
-nvrhi::ShaderHandle ShaderFactory::CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc)
+nvrhi::ShaderHandle ShaderFactory::CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, const nvrhi::ShaderDesc& desc)
 {
     nvrhi::ShaderDesc descCopy = desc;
     descCopy.entryName = entryName;
     if (descCopy.debugName.empty())
         descCopy.debugName = fileName;
 
-    nvrhi::ShaderHandle shader = CreateStaticPlatformShader(dxbc, dxil, spirv, pDefines, descCopy);
+    nvrhi::ShaderHandle shader = CreateStaticPlatformShader(dxil, spirv, pDefines, descCopy);
     if (shader)
         return shader;
         
     return CreateShader(fileName, entryName, pDefines, desc);
 }
 
-nvrhi::ShaderHandle ShaderFactory::CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxbc, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType)
+nvrhi::ShaderHandle ShaderFactory::CreateAutoShader(const char* fileName, const char* entryName, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines, nvrhi::ShaderType shaderType)
 {
-    return CreateAutoShader(fileName, entryName, dxbc, dxil, spirv, pDefines, nvrhi::ShaderDesc().setShaderType(shaderType));
+    return CreateAutoShader(fileName, entryName, dxil, spirv, pDefines, nvrhi::ShaderDesc().setShaderType(shaderType));
 }
 
 nvrhi::ShaderLibraryHandle ShaderFactory::CreateAutoShaderLibrary(const char* fileName, StaticShader dxil, StaticShader spirv, const std::vector<ShaderMacro>* pDefines)

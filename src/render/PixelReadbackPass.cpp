@@ -25,9 +25,6 @@
 #include <donut/engine/CommonRenderPasses.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/pixel_readback_cs.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/pixel_readback_cs.dxil.h"
 #endif

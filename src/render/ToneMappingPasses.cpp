@@ -30,11 +30,6 @@
 #include <donut/core/log.h>
 
 #if DONUT_WITH_STATIC_SHADERS
-#if DONUT_WITH_DX11
-#include "compiled_shaders/passes/exposure_cs.dxbc.h"
-#include "compiled_shaders/passes/histogram_cs.dxbc.h"
-#include "compiled_shaders/passes/tonemapping_ps.dxbc.h"
-#endif
 #if DONUT_WITH_DX12
 #include "compiled_shaders/passes/exposure_cs.dxil.h"
 #include "compiled_shaders/passes/histogram_cs.dxil.h"

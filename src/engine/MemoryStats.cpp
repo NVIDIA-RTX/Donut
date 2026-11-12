@@ -30,7 +30,7 @@ namespace donut::engine
 {
 namespace
 {
-    void addBuffer(nvrhi::IDevice* device, nvrhi::IBuffer* buffer, GpuMemoryUsage& stats,
+    void addBuffer(nvrhi::IBuffer* buffer, GpuMemoryUsage& stats,
         std::unordered_set<nvrhi::IBuffer*>& visited)
     {
         if (buffer == nullptr || !visited.insert(buffer).second)
@@ -40,20 +40,20 @@ namespace
         stats.capacityBytes += buffer->getDesc().byteSize;
 
         uint64_t allocationBytes = 0;
-        if (tryGetResourceAllocationBytes(device, buffer, allocationBytes))
+        if (tryGetResourceAllocationBytes(buffer, allocationBytes))
             stats.allocationBytes += allocationBytes;
         else
             stats.unknownAllocationCount++;
     }
 }
 
-bool tryGetResourceAllocationBytes(nvrhi::IDevice* device, nvrhi::IResource* resource, uint64_t& outBytes)
+bool tryGetResourceAllocationBytes(nvrhi::IResource* resource, uint64_t& outBytes)
 {
-    if (device == nullptr || resource == nullptr)
+    if (resource == nullptr)
         return false;
 
     // NVRHI asserts for these unsupported queries in debug builds.
-    if (device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11 || dynamic_cast<nvrhi::ITexture*>(resource))
+    if (dynamic_cast<nvrhi::ITexture*>(resource))
         return false;
 
     nvrhi::MemoryRequirements requirements;
@@ -64,7 +64,7 @@ bool tryGetResourceAllocationBytes(nvrhi::IDevice* device, nvrhi::IResource* res
     return true;
 }
 
-SceneGeometryMemoryStats getSceneGeometryMemoryStats(nvrhi::IDevice* device, const Scene& scene)
+SceneGeometryMemoryStats getSceneGeometryMemoryStats(const Scene& scene)
 {
     SceneGeometryMemoryStats stats;
 
@@ -80,8 +80,8 @@ SceneGeometryMemoryStats getSceneGeometryMemoryStats(nvrhi::IDevice* device, con
         if (mesh == nullptr || mesh->buffers == nullptr)
             continue;
 
-        addBuffer(device, mesh->buffers->vertexBuffer, stats.vertexBuffers, vertexBuffers);
-        addBuffer(device, mesh->buffers->indexBuffer, stats.indexBuffers, indexBuffers);
+        addBuffer(mesh->buffers->vertexBuffer, stats.vertexBuffers, vertexBuffers);
+        addBuffer(mesh->buffers->indexBuffer, stats.indexBuffers, indexBuffers);
     }
 
     return stats;
