@@ -119,7 +119,8 @@ public:
         nvrhi::ITexture* roughness,
         nvrhi::ITexture* specHitDist,
         nvrhi::ITexture* specMotionVectors,
-        nvrhi::ITexture* outputColor
+        nvrhi::ITexture* outputColor,
+        nvrhi::ITexture* subsurfaceScatteringGuide = nullptr
     ) override;
 private:
     StreamlineIntegration() {}

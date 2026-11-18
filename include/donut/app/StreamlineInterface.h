@@ -389,6 +389,8 @@ public:
 	//   StreamlineInterface::DLSSRROptions must be set to DLSSRRNormalRoughnessMode::ePacked.
 	// * Either specHitDist or specMotionVectors should be provided but not both nor neither. Refer to DLSS-RR 
 	//   documentation for more detail.
+	// * subsurfaceScatteringGuide is optional (kBufferTypeScreenSpaceSubsurfaceScatteringGuide): one channel, render
+	//   resolution, luminance((diffuseAfterSSS - diffuseBeforeSSS) * diffuseAlbedo), 0 where there is no subsurface material.
     virtual void TagResourcesDLSSRR(
         nvrhi::ICommandList* commandList,
         const donut::engine::IView* view,
@@ -401,7 +403,8 @@ public:
         nvrhi::ITexture* roughness,
         nvrhi::ITexture* specHitDist,
         nvrhi::ITexture* specMotionVectors,
-        nvrhi::ITexture* outputColor
+        nvrhi::ITexture* outputColor,
+        nvrhi::ITexture* subsurfaceScatteringGuide = nullptr
     ) = 0;
 
     virtual void SimStart(DeviceManager& manager) = 0;

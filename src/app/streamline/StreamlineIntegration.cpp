@@ -590,7 +590,8 @@ void StreamlineIntegration::Shutdown()
         sl::ResourceTag{nullptr, sl::kBufferTypeNormals, sl::ResourceLifecycle::eValidUntilPresent},
         sl::ResourceTag{nullptr, sl::kBufferTypeRoughness, sl::ResourceLifecycle::eValidUntilPresent},
         sl::ResourceTag{nullptr, sl::kBufferTypeSpecularHitDistance, sl::ResourceLifecycle::eValidUntilPresent},
-        sl::ResourceTag{nullptr, sl::kBufferTypeSpecularMotionVectors, sl::ResourceLifecycle::eValidUntilPresent}
+        sl::ResourceTag{nullptr, sl::kBufferTypeSpecularMotionVectors, sl::ResourceLifecycle::eValidUntilPresent},
+        sl::ResourceTag{nullptr, sl::kBufferTypeScreenSpaceSubsurfaceScatteringGuide, sl::ResourceLifecycle::eValidUntilPresent}
     };
     successCheck(slSetTag(m_viewport, inputs, _countof(inputs), nullptr), "slSetTag_clear");
 
@@ -1394,7 +1395,8 @@ void StreamlineIntegration::TagResourcesDLSSRR(
     nvrhi::ITexture* roughness,
     nvrhi::ITexture* specHitDist,
     nvrhi::ITexture* specMotionVectors,
-    nvrhi::ITexture* outputColor
+    nvrhi::ITexture* outputColor,
+    nvrhi::ITexture* subsurfaceScatteringGuide
 )
 {
     if (!m_slInitialized)
@@ -1417,7 +1419,7 @@ void StreamlineIntegration::TagResourcesDLSSRR(
 #if STREAMLINE_HAS_DLSS_RR
     sl::Extent renderExtent{ 0, 0, inputColor->getDesc().width, inputColor->getDesc().height };
     sl::Extent fullExtent{ 0, 0, outputColor->getDesc().width, outputColor->getDesc().height };
-    sl::Resource inputColorResource, diffuseAlbedoResource, specAlbedoResource, normalsAndOptionalRoughnessResource, roughnessResource, specHitDistResource, specMotionVectorsResource, outputColorResource;
+    sl::Resource inputColorResource, diffuseAlbedoResource, specAlbedoResource, normalsAndOptionalRoughnessResource, roughnessResource, specHitDistResource, specMotionVectorsResource, outputColorResource, subsurfaceGuideResource;
     void* cmdbuffer = nullptr;
 
     GetSLResource(commandList, inputColorResource, inputColor, view);
@@ -1430,6 +1432,8 @@ void StreamlineIntegration::TagResourcesDLSSRR(
         GetSLResource(commandList, specHitDistResource, specHitDist, view);
     if (specMotionVectors != nullptr)
         GetSLResource(commandList, specMotionVectorsResource, specMotionVectors, view);
+    if (subsurfaceScatteringGuide != nullptr)
+        GetSLResource(commandList, subsurfaceGuideResource, subsurfaceScatteringGuide, view);
     GetSLResource(commandList, outputColorResource, outputColor, view);
 
     if (m_device->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D12)
@@ -1452,8 +1456,10 @@ void StreamlineIntegration::TagResourcesDLSSRR(
     sl::ResourceTag specHitDistResourceTag = sl::ResourceTag{ (specHitDist!=nullptr)?(&specHitDistResource):(nullptr), sl::kBufferTypeSpecularHitDistance, sl::ResourceLifecycle::eValidUntilPresent, &renderExtent };
     sl::ResourceTag specMotionVectorsResourceTag = sl::ResourceTag{ (specMotionVectors!=nullptr) ? (&specMotionVectorsResource) : (nullptr), sl::kBufferTypeSpecularMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &renderExtent };
     sl::ResourceTag outputColorResourceTag = sl::ResourceTag{ &outputColorResource, sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilPresent, &fullExtent };
+    // Tagged null when absent, so a guide of an earlier frame does not stay tagged.
+    sl::ResourceTag subsurfaceGuideResourceTag = sl::ResourceTag{ (subsurfaceScatteringGuide != nullptr) ? (&subsurfaceGuideResource) : (nullptr), sl::kBufferTypeScreenSpaceSubsurfaceScatteringGuide, sl::ResourceLifecycle::eValidUntilPresent, &renderExtent };
 
-    sl::ResourceTag inputs[] = { inputColorResourceTag, diffuseAlbedoResourceTag, specAlbedoResourceTag, normalsAndOptionalRoughnessTag, roughnessResourceTag, specHitDistResourceTag, specMotionVectorsResourceTag, outputColorResourceTag };
+    sl::ResourceTag inputs[] = { inputColorResourceTag, diffuseAlbedoResourceTag, specAlbedoResourceTag, normalsAndOptionalRoughnessTag, roughnessResourceTag, specHitDistResourceTag, specMotionVectorsResourceTag, outputColorResourceTag, subsurfaceGuideResourceTag };
     successCheck(slSetTag(m_viewport, inputs, _countof(inputs), cmdbuffer), "slSetTag_DLSSRR");
 #endif
 }
