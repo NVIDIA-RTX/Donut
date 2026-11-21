@@ -1241,10 +1241,22 @@ void donut::engine::PlanRecordWrites(const std::vector<uint32_t>& sortedIndices,
 void Scene::WriteChangedInstances(nvrhi::ICommandList* commandList)
 {
     const auto& instances = m_SceneGraph->GetMeshInstances();
-    m_ChangedInstances = m_SceneGraph->GetTransformChangedInstances();
-    std::sort(m_ChangedInstances.begin(), m_ChangedInstances.end());
-    for (uint32_t index : m_ChangedInstances)
+    const auto& changed = m_SceneGraph->GetTransformChangedInstances();
+    if (changed.empty())
+        return;
+    for (uint32_t index : changed)
         UpdateInstance(instances[index]);
+
+    // The list holds each instance at most once, so half the records or more plans to a single write of all of them;
+    // write that without sorting the list.
+    if (changed.size() * 2 >= instances.size())
+    {
+        commandList->writeBuffer(m_InstanceBuffer, m_Resources->instanceData.data(), instances.size() * sizeof(InstanceData));
+        return;
+    }
+
+    m_ChangedInstances = changed;
+    std::sort(m_ChangedInstances.begin(), m_ChangedInstances.end());
 
     // A gap of two records costs less to copy than a separate write; the write count stays bounded however the changed
     // instances are spread.
