@@ -86,14 +86,18 @@ namespace donut::engine
         nvrhi::BindingLayoutHandle m_SkinningBindingLayout;
 
         bool m_RayTracingSupported = false;
+        // What the graph refreshes since the last RefreshBuffers changed: RefreshSceneGraph accumulates, and the first one
+        // after a RefreshBuffers starts over.
         bool m_SceneTransformsChanged = false;
         bool m_SceneStructureChanged = false;
+        bool m_BuffersRefreshed = true;
 
         struct Resources; // Hide the implementation to avoid including <material_cb.h> and <bindless.h> here
         std::shared_ptr<Resources> m_Resources;
 
-        // WriteChangedInstances scratch, kept to reuse its capacity.
+        // The instances whose transforms those graph refreshes changed, possibly repeated; empty after a structure change.
         std::vector<uint32_t> m_ChangedInstances;
+        // WriteChangedInstances scratch, kept to reuse its capacity.
         std::vector<RecordRange> m_InstanceWriteRanges;
         std::vector<uint32_t> m_InstanceWriteGaps;
         bool m_InstanceRewriteRequested = false;

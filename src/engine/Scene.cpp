@@ -598,9 +598,26 @@ void Scene::FinishedLoading(uint32_t frameIndex)
 
 void Scene::RefreshSceneGraph(uint32_t frameIndex)
 {
-    m_SceneStructureChanged = m_SceneGraph->HasPendingStructureChanges();
-    m_SceneTransformsChanged = m_SceneGraph->HasPendingTransformChanges();
+    // Graph refreshes without a RefreshBuffers in between add up: the next one must write what each of them changed.
+    if (m_BuffersRefreshed)
+    {
+        m_SceneStructureChanged = false;
+        m_SceneTransformsChanged = false;
+        m_ChangedInstances.clear();
+        m_BuffersRefreshed = false;
+    }
+    m_SceneStructureChanged |= m_SceneGraph->HasPendingStructureChanges();
+    m_SceneTransformsChanged |= m_SceneGraph->HasPendingTransformChanges();
     m_SceneGraph->Refresh(frameIndex);
+
+    // A structure change rewrites every record, and re-indexes the instances the list refers to.
+    if (m_SceneStructureChanged)
+        m_ChangedInstances.clear();
+    else
+    {
+        const auto& changed = m_SceneGraph->GetTransformChangedInstances();
+        m_ChangedInstances.insert(m_ChangedInstances.end(), changed.begin(), changed.end());
+    }
 }
 
 void Scene::RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex)
@@ -723,6 +740,7 @@ void Scene::RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex
     }
 
     UpdateSkinnedMeshes(commandList, frameIndex);
+    m_BuffersRefreshed = true;
 }
 
 void Scene::UpdateSkinnedMeshes(nvrhi::ICommandList* commandList, uint32_t frameIndex)
@@ -1245,28 +1263,27 @@ void donut::engine::PlanRecordWrites(const std::vector<uint32_t>& sortedIndices,
         ranges = { { 0, uint32_t(recordCount) } };
 }
 
-// Rewrites the records of the instances whose transforms the last graph refresh changed. Every other record still holds what
-// its last write put there: a record depends only on its instance's transforms, its mesh's record fields and the graph
-// structure, and a structure change or RequestInstanceRewrite() rewrites them all.
+// Rewrites the records of the instances whose transforms the graph refreshes since the last RefreshBuffers changed. Every
+// other record still holds what its last write put there: a record depends only on its instance's transforms, its mesh's
+// record fields and the graph structure, and a structure change or RequestInstanceRewrite() rewrites them all.
 void Scene::WriteChangedInstances(nvrhi::ICommandList* commandList)
 {
     const auto& instances = m_SceneGraph->GetMeshInstances();
-    const auto& changed = m_SceneGraph->GetTransformChangedInstances();
-    if (changed.empty())
+    if (m_ChangedInstances.empty())
         return;
-    for (uint32_t index : changed)
+    for (uint32_t index : m_ChangedInstances)
         UpdateInstance(instances[index]);
 
-    // The list holds each instance at most once, so half the records or more plans to a single write of all of them;
-    // write that without sorting the list.
-    if (changed.size() * 2 >= instances.size())
+    // A list of half the records or more, repeats included, would cover at least as many as a single write of all of
+    // them; write that without sorting the list.
+    if (m_ChangedInstances.size() * 2 >= instances.size())
     {
         commandList->writeBuffer(m_InstanceBuffer, m_Resources->instanceData.data(), instances.size() * sizeof(InstanceData));
         return;
     }
 
-    m_ChangedInstances = changed;
     std::sort(m_ChangedInstances.begin(), m_ChangedInstances.end());
+    m_ChangedInstances.erase(std::unique(m_ChangedInstances.begin(), m_ChangedInstances.end()), m_ChangedInstances.end());
 
     // A gap of two records costs less to copy than a separate write; the write count stays bounded however the changed
     // instances are spread.

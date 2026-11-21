@@ -228,6 +228,9 @@ namespace
             std::printf("PASS: %s\n", step.c_str());
         }
 
+        // A graph refresh whose buffer refresh is skipped; the next Expect's refresh must write what it changed too.
+        void GraphOnly() { scene->RefreshSceneGraph(frame++); }
+
         size_t Capacity() const { return scene->GetInstanceBuffer()->getDesc().byteSize / sizeof(InstanceData); }
         void Move(size_t node, double y) { nodes[node]->SetTranslation(dm::double3(double(node), y, 0.0)); }
     };
@@ -344,6 +347,36 @@ namespace
         check(f.scene->InstanceRecordsMatchMeshes(), "the records still match the meshes");
         std::printf("PASS: debug mesh record checks\n");
 #endif
+
+        // Graph refreshes without a buffer refresh between them: the next buffer refresh writes what all of them changed.
+        f.Move(10, 10.0);
+        f.Expect("one node moved", { { 10, 11 } });
+        f.GraphOnly(); // its previous transform catches up, unwritten
+        f.Move(60, 10.0);
+        f.Expect("a catch-up in a skipped buffer refresh, then another node moved: both records", { { 10, 11 }, { 60, 61 } });
+        f.Expect("the second node catches up", { { 60, 61 } });
+        f.Move(10, 11.0);
+        f.Expect("one node moved again", { { 10, 11 } });
+        f.GraphOnly();
+        f.Expect("its catch-up in a skipped buffer refresh, then a refresh with nothing moved: that record", { { 10, 11 } });
+        f.Expect("settled after the skipped catch-up", {});
+        f.Move(10, 12.0);
+        f.GraphOnly();
+        f.GraphOnly();
+        f.Move(70, 12.0);
+        f.GraphOnly();
+        f.Expect("a move, its catch-up and another move over four graph refreshes: both records", { { 10, 11 }, { 70, 71 } });
+        f.Expect("settled after the four graph refreshes", {});
+        f.Attach(f.root, false);
+        f.GraphOnly(); // the structure change
+        f.Move(25, 12.0);
+        f.Expect("a structure change in a skipped buffer refresh, then a move: the whole array", { { 0, 1024 } });
+        f.Expect("the moved node catches up after the skipped structure change", { { 25, 26 } });
+        f.Move(25, 13.0);
+        f.GraphOnly();
+        f.Attach(f.root, false);
+        f.Expect("a move in a skipped buffer refresh, then a structure change: the whole array", { { 0, 1024 } });
+        f.Expect("settled after the structure change", {});
 
         while (f.nodes.size() <= capacity)
             f.Attach(f.root, false);
