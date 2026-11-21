@@ -377,6 +377,13 @@ namespace
         f.Attach(f.root, false);
         f.Expect("a move in a skipped buffer refresh, then a structure change: the whole array", { { 0, 1024 } });
         f.Expect("settled after the structure change", {});
+        for (int i = 0; i < 120; ++i)
+        {
+            f.Move(30, 20.0 + i);
+            f.GraphOnly();
+        }
+        f.Expect("more changes than instances over skipped buffer refreshes: the whole array", { { 0, 1024 } });
+        f.Expect("settled after the bounded list", {});
 
         while (f.nodes.size() <= capacity)
             f.Attach(f.root, false);

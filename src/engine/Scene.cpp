@@ -617,6 +617,12 @@ void Scene::RefreshSceneGraph(uint32_t frameIndex)
     {
         const auto& changed = m_SceneGraph->GetTransformChangedInstances();
         m_ChangedInstances.insert(m_ChangedInstances.end(), changed.begin(), changed.end());
+        // Bounds the list when buffer refreshes stay away: past one entry per instance, every record is rewritten anyway.
+        if (m_ChangedInstances.size() > m_SceneGraph->GetMeshInstances().size())
+        {
+            m_ChangedInstances.clear();
+            m_InstanceRewriteRequested = true;
+        }
     }
 }
 
