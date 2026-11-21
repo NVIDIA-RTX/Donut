@@ -51,6 +51,18 @@ namespace donut::engine
     class DescriptorTableManager;
     class GltfImporter;
     
+    struct RecordRange
+    {
+        uint32_t first = 0;
+        uint32_t count = 0;
+    };
+
+    // Plans the buffer writes for the records at 'sortedIndices' (ascending, unique, each below 'recordCount'): runs of
+    // records joined across gaps of up to 'mergeGap' records, at most 'maxWrites' of them (the narrowest gaps are closed
+    // first), or a single write of all 'recordCount' records when the runs would cover half of them or more.
+    void PlanRecordWrites(const std::vector<uint32_t>& sortedIndices, size_t recordCount, uint32_t mergeGap, size_t maxWrites,
+        std::vector<RecordRange>& ranges, std::vector<uint32_t>& gapScratch);
+
     class Scene
     {
     protected:
@@ -80,6 +92,11 @@ namespace donut::engine
         struct Resources; // Hide the implementation to avoid including <material_cb.h> and <bindless.h> here
         std::shared_ptr<Resources> m_Resources;
 
+        // WriteChangedInstances scratch, kept to reuse its capacity.
+        std::vector<uint32_t> m_ChangedInstances;
+        std::vector<RecordRange> m_InstanceWriteRanges;
+        std::vector<uint32_t> m_InstanceWriteGaps;
+
         void LoadModelAsync(
             uint32_t index,
             const std::filesystem::path& fileName,
@@ -102,6 +119,7 @@ namespace donut::engine
         void WriteMaterialBuffer(nvrhi::ICommandList* commandList) const;
         void WriteGeometryBuffer(nvrhi::ICommandList* commandList) const;
         void WriteInstanceBuffer(nvrhi::ICommandList* commandList) const;
+        void WriteChangedInstances(nvrhi::ICommandList* commandList);
 
         virtual void CreateMeshBuffers(nvrhi::ICommandList* commandList);
         virtual nvrhi::BufferHandle CreateMaterialBuffer();

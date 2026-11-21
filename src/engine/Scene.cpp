@@ -42,6 +42,8 @@ this software is released into the Public Domain.
 #include <donut/core/string_utils.h>
 #include <nvrhi/common/misc.h>
 #include <json/json-forwards.h>
+#include <algorithm>
+#include <limits>
 
 #include "donut/engine/ShaderFactory.h"
 
@@ -691,7 +693,7 @@ void Scene::RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex
             WriteGeometryBuffer(commandList);
     }
 
-    if (m_SceneStructureChanged || m_SceneTransformsChanged || arraysAllocated)
+    if (m_SceneStructureChanged || arraysAllocated)
     {
         for (const auto& instance : m_SceneGraph->GetMeshInstances())
         {
@@ -699,6 +701,10 @@ void Scene::RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex
         }
 
         WriteInstanceBuffer(commandList);
+    }
+    else if (m_SceneTransformsChanged)
+    {
+        WriteChangedInstances(commandList);
     }
 
     if (m_EnableBindlessResources && (materialsChanged || m_SceneStructureChanged || arraysAllocated))
@@ -1169,6 +1175,87 @@ void Scene::WriteInstanceBuffer(nvrhi::ICommandList* commandList) const
 {
     commandList->writeBuffer(m_InstanceBuffer, m_Resources->instanceData.data(), 
         m_Resources->instanceData.size() * sizeof(InstanceData));
+}
+
+void donut::engine::PlanRecordWrites(const std::vector<uint32_t>& sortedIndices, size_t recordCount, uint32_t mergeGap,
+    size_t maxWrites, std::vector<RecordRange>& ranges, std::vector<uint32_t>& gapScratch)
+{
+    assert(maxWrites != 0);
+    ranges.clear();
+    if (sortedIndices.empty())
+        return;
+
+    for (uint32_t index : sortedIndices)
+    {
+        assert(index < recordCount);
+        if (!ranges.empty() && index <= ranges.back().first + ranges.back().count + mergeGap)
+            ranges.back().count = index + 1 - ranges.back().first;
+        else
+            ranges.push_back({ index, 1 });
+    }
+
+    if (ranges.size() > maxWrites)
+    {
+        gapScratch.clear();
+        for (size_t i = 1; i < ranges.size(); ++i)
+            gapScratch.push_back(ranges[i].first - ranges[i - 1].first - ranges[i - 1].count);
+        // Keep the widest maxWrites - 1 gaps open. Gaps as narrow as the narrowest kept one stay open in order while
+        // the budget lasts.
+        const size_t keptGaps = maxWrites - 1;
+        size_t equalKept = 0;
+        uint32_t narrowestKept = std::numeric_limits<uint32_t>::max();
+        if (keptGaps != 0)
+        {
+            std::nth_element(gapScratch.begin(), gapScratch.end() - keptGaps, gapScratch.end());
+            narrowestKept = *(gapScratch.end() - keptGaps);
+            equalKept = keptGaps - size_t(std::count_if(gapScratch.end() - keptGaps, gapScratch.end(),
+                [narrowestKept](uint32_t gap) { return gap > narrowestKept; }));
+        }
+        size_t output = 0;
+        for (size_t i = 1; i < ranges.size(); ++i)
+        {
+            const uint32_t gap = ranges[i].first - ranges[output].first - ranges[output].count;
+            const bool keep = gap > narrowestKept || (gap == narrowestKept && equalKept > 0);
+            if (keep)
+            {
+                if (gap == narrowestKept)
+                    --equalKept;
+                ranges[++output] = ranges[i];
+            }
+            else
+                ranges[output].count = ranges[i].first + ranges[i].count - ranges[output].first;
+        }
+        ranges.resize(output + 1);
+    }
+
+    size_t covered = 0;
+    for (const auto& range : ranges)
+        covered += range.count;
+    if (covered * 2 >= recordCount)
+        ranges = { { 0, uint32_t(recordCount) } };
+}
+
+// Rewrites the records of the instances whose transforms the last graph refresh changed. Every other record still holds what
+// its last write put there: a record depends only on its instance's transforms and on the graph structure, and a structure
+// change rewrites them all.
+void Scene::WriteChangedInstances(nvrhi::ICommandList* commandList)
+{
+    const auto& instances = m_SceneGraph->GetMeshInstances();
+    m_ChangedInstances = m_SceneGraph->GetTransformChangedInstances();
+    std::sort(m_ChangedInstances.begin(), m_ChangedInstances.end());
+    for (uint32_t index : m_ChangedInstances)
+        UpdateInstance(instances[index]);
+
+    // A gap of two records costs less to copy than a separate write; the write count stays bounded however the changed
+    // instances are spread.
+    constexpr uint32_t kMergeGap = 2;
+    constexpr size_t kMaxWrites = 64;
+    PlanRecordWrites(m_ChangedInstances, instances.size(), kMergeGap, kMaxWrites, m_InstanceWriteRanges, m_InstanceWriteGaps);
+    for (const auto& range : m_InstanceWriteRanges)
+    {
+        commandList->writeBuffer(m_InstanceBuffer, &m_Resources->instanceData[range.first],
+            range.count * sizeof(InstanceData), range.first * sizeof(InstanceData));
+    }
 }
 
 void Scene::UpdateMaterial(const std::shared_ptr<Material>& material)
