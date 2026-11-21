@@ -159,6 +159,27 @@ namespace
         return pass;
     }
 
+    // A skinned instance's record holds its own node's transforms; joint moves change only the vertices skinning writes.
+    bool TestSkinnedMesh()
+    {
+        TestScene scene;
+        auto skinned = std::make_shared<SkinnedMeshInstance>(std::make_shared<SceneTypeFactory>(), std::make_shared<MeshInfo>());
+        auto joint = scene.graph->Attach(scene.root, std::make_shared<SceneGraphNode>());
+        joint->SetLeaf(std::make_shared<SkinnedMeshReference>(skinned));
+        skinned->joints.push_back({ joint, dm::float4x4::identity() });
+        scene.leaves.push_back(scene.graph->AttachLeafNode(scene.root, skinned));
+        bool pass = scene.Refresh({}, "load");
+        joint->SetTranslation(dm::double3(0.0, 1.0, 0.0));
+        pass &= scene.Refresh({}, "a joint moved: no record changes");
+        pass &= skinned->GetLastUpdateFrameIndex() == scene.frame - 1;
+        pass &= scene.Refresh({}, "the joint catches up");
+        scene.Move(4, 2.0);
+        pass &= scene.Refresh({ 4 }, "the skinned instance's node moved");
+        pass &= scene.Refresh({ 4 }, "the skinned instance catches up");
+        pass &= scene.Refresh({}, "settled");
+        return pass;
+    }
+
     bool CheckPlan(const std::vector<uint32_t>& indices, size_t recordCount, uint32_t mergeGap, size_t maxWrites,
         const std::vector<RecordRange>& expected, const char* step)
     {
@@ -250,6 +271,7 @@ int main(int, char**)
     pass &= ReportTestResult("Group moves", TestGroupMoves());
     pass &= ReportTestResult("Camera only moves", TestCameraOnlyMoves());
     pass &= ReportTestResult("Move with a structure change", TestMoveWithStructureChange());
+    pass &= ReportTestResult("Skinned mesh", TestSkinnedMesh());
     pass &= ReportTestResult("Write plan cases", TestPlanCases());
     pass &= ReportTestResult("Write plan properties", TestPlanProperties());
     return pass ? 0 : 1;

@@ -24,6 +24,7 @@
 // it writes. Before every refresh the GPU buffer is filled with a poison pattern, and so is every buffer the refresh creates;
 // a record that no longer holds it after the refresh was written. The records the buffer would hold without the poison (the
 // written ones, the rest as the previous refreshes left them) must then all equal a full rewrite from the scene graph.
+// Debug builds also check the assertion that catches a mesh edited in place without a structure change or a rewrite request.
 #include <donut/core/vfs/VFS.h>
 #include <donut/engine/Scene.h>
 #include <donut/engine/SceneGraph.h>
@@ -78,6 +79,7 @@ namespace
     {
     public:
         using Scene::Scene;
+        using Scene::InstanceRecordsMatchMeshes;
         nvrhi::ICommandList* commandList = nullptr;
         unsigned createdBuffers = 0;
 
@@ -101,6 +103,8 @@ namespace
         std::shared_ptr<SceneGraphNode> root = std::make_shared<SceneGraphNode>();
         std::shared_ptr<SceneGraphNode> empty = std::make_shared<SceneGraphNode>(); // no mesh instance under it
         std::shared_ptr<MeshInfo> mesh = std::make_shared<MeshInfo>();
+        std::shared_ptr<MeshInfo> other = std::make_shared<MeshInfo>(); // two geometries sharing 'material'
+        std::shared_ptr<Material> material = std::make_shared<Material>();
         std::vector<std::shared_ptr<SceneGraphNode>> nodes; // one mesh instance each, in instance order
         nvrhi::CommandListHandle commandList;
         std::vector<uint8_t> unpoisoned; // the buffer's contents had it not been poisoned
@@ -114,6 +118,9 @@ namespace
             graph = scene->CreateSceneGraph();
             graph->SetRootNode(root);
             mesh->buffers = std::make_shared<BufferGroup>(); // RefreshBuffers points every mesh's group at the instance buffer
+            other->buffers = std::make_shared<BufferGroup>();
+            for (int i = 0; i < 2; ++i)
+                AddGeometry(other);
             for (size_t i = 0; i < instanceCount; ++i)
                 Attach(root);
             graph->Attach(root, empty);
@@ -121,9 +128,17 @@ namespace
             scene->commandList = commandList;
         }
 
-        std::shared_ptr<SceneGraphNode> Attach(const std::shared_ptr<SceneGraphNode>& parent, bool place = true)
+        void AddGeometry(const std::shared_ptr<MeshInfo>& target)
         {
-            auto node = graph->AttachLeafNode(parent, std::make_shared<MeshInstance>(mesh));
+            auto geometry = std::make_shared<MeshGeometry>();
+            geometry->material = material;
+            target->geometries.push_back(geometry);
+        }
+
+        std::shared_ptr<SceneGraphNode> Attach(const std::shared_ptr<SceneGraphNode>& parent, bool place = true,
+            const std::shared_ptr<MeshInfo>& instanceMesh = nullptr)
+        {
+            auto node = graph->AttachLeafNode(parent, std::make_shared<MeshInstance>(instanceMesh ? instanceMesh : mesh));
             if (place)
                 node->SetTranslation(dm::double3(double(nodes.size()), 0.0, 0.0));
             nodes.push_back(node);
@@ -176,12 +191,17 @@ namespace
                 affineToColumnMajor(instance->GetNode()->GetLocalToWorldTransformFloat(), expected.transform);
                 affineToColumnMajor(instance->GetNode()->GetPrevLocalToWorldTransformFloat(), expected.prevTransform);
                 expected.firstGeometryInstanceIndex = instance->GetGeometryInstanceIndex();
-                expected.firstGeometryIndex = -1;
+                const auto& instanceMesh = *instance->GetMesh();
+                expected.numGeometries = uint32_t(instanceMesh.geometries.size());
+                expected.firstGeometryIndex = instanceMesh.geometries.empty() ? -1 : instanceMesh.geometries[0]->globalGeometryIndex;
+                expected.flags = instanceMesh.type == MeshType::CurveDisjointOrthogonalTriangleStrips ? InstanceFlags_CurveDisjointOrthogonalTriangleStrips
+                    : instanceMesh.type == MeshType::CurveLinearSweptSpheres ? InstanceFlags_CurveLinearSweptSpheres : 0u;
                 const auto& actual = *reinterpret_cast<const InstanceData*>(unpoisoned.data() + i * sizeof(InstanceData));
                 check(std::memcmp(actual.transform, expected.transform, sizeof(expected.transform)) == 0
                     && std::memcmp(actual.prevTransform, expected.prevTransform, sizeof(expected.prevTransform)) == 0
                     && actual.firstGeometryInstanceIndex == expected.firstGeometryInstanceIndex
-                    && actual.firstGeometryIndex == expected.firstGeometryIndex && actual.numGeometries == 0 && actual.flags == 0,
+                    && actual.firstGeometryIndex == expected.firstGeometryIndex && actual.numGeometries == expected.numGeometries
+                    && actual.flags == expected.flags,
                     step + ": record " + std::to_string(i) + " differs from a full rewrite");
             }
             return written;
@@ -274,6 +294,56 @@ namespace
         f.empty->SetTranslation(dm::double3(0.0, 1.0, 0.0));
         f.Expect("a node with no instance under it moved: nothing written", {});
         f.Expect("its catch-up writes nothing either", {});
+
+        // Records also hold fields from the instance's mesh: geometry count, first geometry index and curve flags.
+        f.Attach(f.root, true, f.other);
+        f.Expect("attaching an instance of a mesh with geometries writes the whole array", { { 0, 1024 } });
+        f.Expect("that instance catches up", { { 103, 104 } });
+        check(!f.material->dirty, "the material was written");
+
+        // A material edit reaches the material constants on its own path; no record holds material data.
+        f.material->roughness = 0.25f;
+        f.material->dirty = true;
+        f.Move(30, 8.0);
+        f.Expect("a material edited in a refresh that moves one instance: that record only", { { 30, 31 } });
+        check(!f.material->dirty, "the edited material was written");
+        f.Expect("the moved instance catches up after the material edit", { { 30, 31 } });
+
+        f.other->type = MeshType::CurveLinearSweptSpheres;
+        f.scene->RequestInstanceRewrite();
+        f.Move(30, 9.0);
+        f.Expect("a mesh type edit with a rewrite request in a refresh that moves another mesh's instance: the whole array", { { 0, 1024 } });
+        f.Expect("the moved instance catches up after the request", { { 30, 31 } });
+        f.mesh->type = MeshType::CurveDisjointOrthogonalTriangleStrips;
+        f.scene->RequestInstanceRewrite();
+        f.Expect("a mesh type edit with a rewrite request and nothing moved: the whole array", { { 0, 1024 } });
+        f.Expect("the request is consumed", {});
+
+        // The graph counts a mesh's geometries and materials when its first instance registers, so a geometry list changes
+        // while the mesh has no instance in the graph.
+        f.graph->Detach(f.nodes[103]);
+        f.nodes.pop_back();
+        f.AddGeometry(f.other);
+        f.Attach(f.root, true, f.other);
+        f.Expect("a geometry added while the mesh was out of the graph: the whole array", { { 0, 1024 } });
+        f.Expect("the re-attached instance catches up", { { 103, 104 } });
+        f.Expect("settled after the geometry edit", {});
+
+#ifndef NDEBUG
+        // Debug builds assert in RefreshBuffers when a mesh's record fields changed without either. The check is called
+        // directly here, and the edit is then announced, so the refresh does not abort the test.
+        check(f.scene->InstanceRecordsMatchMeshes(), "the records match the meshes after the full writes");
+        f.mesh->type = MeshType::Triangles;
+        check(!f.scene->InstanceRecordsMatchMeshes(), "an unannounced mesh type edit is caught");
+        f.scene->RequestInstanceRewrite();
+        f.Move(40, 9.0);
+        f.Expect("the announced type edit with a move: the whole array", { { 0, 1024 } });
+        check(f.scene->InstanceRecordsMatchMeshes(), "the records match the meshes after the requested rewrite");
+        f.Expect("the moved instance catches up after the announced edit", { { 40, 41 } });
+        f.Expect("settled after the announced edit", {});
+        check(f.scene->InstanceRecordsMatchMeshes(), "the records still match the meshes");
+        std::printf("PASS: debug mesh record checks\n");
+#endif
 
         while (f.nodes.size() <= capacity)
             f.Attach(f.root, false);

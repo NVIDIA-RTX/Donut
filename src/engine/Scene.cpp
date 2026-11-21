@@ -693,7 +693,7 @@ void Scene::RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex
             WriteGeometryBuffer(commandList);
     }
 
-    if (m_SceneStructureChanged || arraysAllocated)
+    if (m_SceneStructureChanged || arraysAllocated || m_InstanceRewriteRequested)
     {
         for (const auto& instance : m_SceneGraph->GetMeshInstances())
         {
@@ -701,10 +701,20 @@ void Scene::RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex
         }
 
         WriteInstanceBuffer(commandList);
+        m_InstanceRewriteRequested = false;
+#ifndef NDEBUG
+        m_MeshRecordFields.clear();
+        for (const auto& mesh : m_SceneGraph->GetMeshes())
+            m_MeshRecordFields.push_back(GetMeshRecordFields(*mesh));
+#endif
     }
-    else if (m_SceneTransformsChanged)
+    else
     {
-        WriteChangedInstances(commandList);
+        // Records of instances that did not move keep their mesh fields: an in-place mesh edit needs a structure change or
+        // RequestInstanceRewrite().
+        assert(InstanceRecordsMatchMeshes());
+        if (m_SceneTransformsChanged)
+            WriteChangedInstances(commandList);
     }
 
     if (m_EnableBindlessResources && (materialsChanged || m_SceneStructureChanged || arraysAllocated))
@@ -1236,8 +1246,8 @@ void donut::engine::PlanRecordWrites(const std::vector<uint32_t>& sortedIndices,
 }
 
 // Rewrites the records of the instances whose transforms the last graph refresh changed. Every other record still holds what
-// its last write put there: a record depends only on its instance's transforms and on the graph structure, and a structure
-// change rewrites them all.
+// its last write put there: a record depends only on its instance's transforms, its mesh's record fields and the graph
+// structure, and a structure change or RequestInstanceRewrite() rewrites them all.
 void Scene::WriteChangedInstances(nvrhi::ICommandList* commandList)
 {
     const auto& instances = m_SceneGraph->GetMeshInstances();
@@ -1268,6 +1278,52 @@ void Scene::WriteChangedInstances(nvrhi::ICommandList* commandList)
         commandList->writeBuffer(m_InstanceBuffer, &m_Resources->instanceData[range.first],
             range.count * sizeof(InstanceData), range.first * sizeof(InstanceData));
     }
+}
+
+Scene::MeshRecordFields Scene::GetMeshRecordFields(const MeshInfo& mesh)
+{
+    MeshRecordFields fields;
+    fields.mesh = &mesh;
+    fields.numGeometries = uint32_t(mesh.geometries.size());
+    fields.firstGeometryIndex = fields.numGeometries > 0 ? mesh.geometries[0]->globalGeometryIndex : -1;
+
+    if (mesh.type == MeshType::CurveDisjointOrthogonalTriangleStrips)
+    {
+        fields.flags |= InstanceFlags_CurveDisjointOrthogonalTriangleStrips;
+    }
+    else if (mesh.type == MeshType::CurveLinearSweptSpheres)
+    {
+        // NVAPI does not support Vulkan, so NvRtIsLssHit() cannot be used to detect LSS hits.
+        // Instead, we explicitly mark each LSS instance with a flag and check this flag during hit processing.
+        // For consistency and completeness, this flag is also set for DX12.
+        fields.flags |= InstanceFlags_CurveLinearSweptSpheres;
+    }
+    return fields;
+}
+
+bool Scene::InstanceRecordsMatchMeshes() const
+{
+#ifdef NDEBUG
+    return true;
+#else
+    const auto& meshes = m_SceneGraph->GetMeshes();
+    if (meshes.size() != m_MeshRecordFields.size())
+    {
+        log::warning("Scene: %zu meshes, %zu at the last full instance write", meshes.size(), m_MeshRecordFields.size());
+        return false;
+    }
+    size_t index = 0;
+    for (const auto& mesh : meshes)
+    {
+        if (!(GetMeshRecordFields(*mesh) == m_MeshRecordFields[index++]))
+        {
+            log::warning("Scene: mesh '%s' changed its type or geometry list without a structure change or "
+                "RequestInstanceRewrite()", mesh->name.c_str());
+            return false;
+        }
+    }
+    return true;
+#endif
 }
 
 void Scene::UpdateMaterial(const std::shared_ptr<Material>& material)
@@ -1331,21 +1387,9 @@ void Scene::UpdateInstance(const std::shared_ptr<MeshInstance>& instance)
     affineToColumnMajor(node->GetLocalToWorldTransformFloat(), idata.transform);
     affineToColumnMajor(node->GetPrevLocalToWorldTransformFloat(), idata.prevTransform);
 
-    const auto& mesh = instance->GetMesh();
+    const MeshRecordFields meshFields = GetMeshRecordFields(*instance->GetMesh());
     idata.firstGeometryInstanceIndex = instance->GetGeometryInstanceIndex();
-    idata.numGeometries = uint32_t(mesh->geometries.size());
-    idata.firstGeometryIndex = idata.numGeometries > 0 ? mesh->geometries[0]->globalGeometryIndex : -1;
-    idata.flags = 0u;
-
-    if (mesh->type == MeshType::CurveDisjointOrthogonalTriangleStrips)
-    {
-        idata.flags |= InstanceFlags_CurveDisjointOrthogonalTriangleStrips;
-    }
-    else if (mesh->type == MeshType::CurveLinearSweptSpheres)
-    {
-        // NVAPI does not support Vulkan, so NvRtIsLssHit() cannot be used to detect LSS hits.
-        // Instead, we explicitly mark each LSS instance with a flag and check this flag during hit processing.
-        // For consistency and completeness, this flag is also set for DX12.
-        idata.flags |= InstanceFlags_CurveLinearSweptSpheres;
-    }
+    idata.numGeometries = meshFields.numGeometries;
+    idata.firstGeometryIndex = meshFields.firstGeometryIndex;
+    idata.flags = meshFields.flags;
 }
