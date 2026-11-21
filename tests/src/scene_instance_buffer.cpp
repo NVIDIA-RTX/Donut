@@ -21,9 +21,9 @@
 */
 
 // Headless D3D12 (WARP) regression for Scene::RefreshBuffers' instance buffer: which records each refresh writes, and what
-// it writes. Before every refresh the GPU buffer is filled with a poison pattern; a record that no longer holds it after
-// the refresh was written. The records the buffer would hold without the poison (the written ones, the rest as the previous
-// refreshes left them) must then all equal a full rewrite from the scene graph.
+// it writes. Before every refresh the GPU buffer is filled with a poison pattern, and so is every buffer the refresh creates;
+// a record that no longer holds it after the refresh was written. The records the buffer would hold without the poison (the
+// written ones, the rest as the previous refreshes left them) must then all equal a full rewrite from the scene graph.
 #include <donut/core/vfs/VFS.h>
 #include <donut/engine/Scene.h>
 #include <donut/engine/SceneGraph.h>
@@ -67,14 +67,39 @@ namespace
 
     constexpr uint8_t kPoison = 0xcd;
 
+    void Poison(nvrhi::ICommandList* commandList, nvrhi::IBuffer* buffer)
+    {
+        std::vector<uint8_t> poison(buffer->getDesc().byteSize, kPoison);
+        commandList->writeBuffer(buffer, poison.data(), poison.size());
+    }
+
+    // Poisons each instance buffer it creates on the command list the refresh then writes it with.
+    class PoisonedScene : public Scene
+    {
+    public:
+        using Scene::Scene;
+        nvrhi::ICommandList* commandList = nullptr;
+        unsigned createdBuffers = 0;
+
+    protected:
+        nvrhi::BufferHandle CreateInstanceBuffer() override
+        {
+            nvrhi::BufferHandle buffer = Scene::CreateInstanceBuffer();
+            Poison(commandList, buffer);
+            ++createdBuffers;
+            return buffer;
+        }
+    };
+
     struct Fixture
     {
         nvrhi::IDevice* device;
         std::shared_ptr<donut::vfs::RootFileSystem> fs = std::make_shared<donut::vfs::RootFileSystem>();
         std::unique_ptr<ShaderFactory> shaders;
-        std::unique_ptr<Scene> scene;
+        std::unique_ptr<PoisonedScene> scene;
         std::shared_ptr<SceneGraph> graph;
         std::shared_ptr<SceneGraphNode> root = std::make_shared<SceneGraphNode>();
+        std::shared_ptr<SceneGraphNode> empty = std::make_shared<SceneGraphNode>(); // no mesh instance under it
         std::shared_ptr<MeshInfo> mesh = std::make_shared<MeshInfo>();
         std::vector<std::shared_ptr<SceneGraphNode>> nodes; // one mesh instance each, in instance order
         nvrhi::CommandListHandle commandList;
@@ -85,13 +110,15 @@ namespace
         {
             fs->mount("/donut", std::filesystem::path(shaderPath));
             shaders = std::make_unique<ShaderFactory>(device, fs, "/");
-            scene = std::make_unique<Scene>(device, *shaders, fs, nullptr, nullptr, nullptr);
+            scene = std::make_unique<PoisonedScene>(device, *shaders, fs, nullptr, nullptr, nullptr);
             graph = scene->CreateSceneGraph();
             graph->SetRootNode(root);
             mesh->buffers = std::make_shared<BufferGroup>(); // RefreshBuffers points every mesh's group at the instance buffer
             for (size_t i = 0; i < instanceCount; ++i)
                 Attach(root);
+            graph->Attach(root, empty);
             commandList = device->createCommandList();
+            scene->commandList = commandList;
         }
 
         std::shared_ptr<SceneGraphNode> Attach(const std::shared_ptr<SceneGraphNode>& parent, bool place = true)
@@ -106,17 +133,20 @@ namespace
         // Refreshes the scene over a poisoned GPU instance buffer and returns which records the refresh wrote.
         std::vector<bool> Refresh(const std::string& step)
         {
-            nvrhi::IBuffer* before = scene->GetInstanceBuffer();
+            nvrhi::BufferHandle before = scene->GetInstanceBuffer();
+            const unsigned createdBefore = scene->createdBuffers;
             commandList->open();
             if (before)
-            {
-                std::vector<uint8_t> poison(before->getDesc().byteSize, kPoison);
-                commandList->writeBuffer(before, poison.data(), poison.size());
-            }
+                Poison(commandList, before);
             scene->Refresh(commandList, frame++);
             nvrhi::IBuffer* buffer = scene->GetInstanceBuffer();
             check(buffer != nullptr, step + ": instance buffer");
+            const bool created = buffer != before;
+            check(scene->createdBuffers == createdBefore + (created ? 1 : 0), step + ": every new buffer was poisoned");
             const size_t bytes = buffer->getDesc().byteSize;
+            // A new buffer holds nothing the previous refreshes wrote: an unwritten record there is poison.
+            if (created)
+                unpoisoned.assign(bytes, kPoison);
             auto readback = device->createBuffer(nvrhi::BufferDesc().setByteSize(bytes)
                 .setCpuAccess(nvrhi::CpuAccessMode::Read).setInitialState(nvrhi::ResourceStates::CopyDest).setKeepInitialState(true));
             commandList->copyBuffer(readback, 0, buffer, 0, bytes);
@@ -132,7 +162,7 @@ namespace
             for (size_t i = 0; i < records; ++i)
             {
                 const uint8_t* record = gpu + i * sizeof(InstanceData);
-                written[i] = buffer != before || std::memcmp(record, poisonRecord.data(), sizeof(InstanceData)) != 0;
+                written[i] = std::memcmp(record, poisonRecord.data(), sizeof(InstanceData)) != 0;
                 if (written[i])
                     std::memcpy(unpoisoned.data() + i * sizeof(InstanceData), record, sizeof(InstanceData));
             }
@@ -221,7 +251,21 @@ namespace
 
         f.Move(100, 1.0);
         f.Expect("the attached instance moves", { { 100, 101 } });
-        f.Refresh("the attached instance catches up");
+        f.Expect("the attached instance catches up", { { 100, 101 } });
+
+        // Instance indices follow attach order and the change list follows the walk: a child attached to node 3 now is
+        // walked right after it but takes the last index.
+        f.Attach(f.nodes[3]);
+        f.Expect("attaching a child to an early node writes the whole array", { { 0, 1024 } });
+        f.Expect("the placed child catches up", { { 101, 102 } });
+        f.Move(3, 5.0);
+        f.Move(60, 5.0);
+        f.Expect("a parent, its later-indexed child and a later node: written in index order", { { 3, 4 }, { 60, 61 }, { 101, 102 } });
+        f.Expect("all three catch up", { { 3, 4 }, { 60, 61 }, { 101, 102 } });
+
+        f.empty->SetTranslation(dm::double3(0.0, 1.0, 0.0));
+        f.Expect("a node with no instance under it moved: nothing written", {});
+        f.Expect("its catch-up writes nothing either", {});
 
         while (f.nodes.size() <= capacity)
             f.Attach(f.root, false);

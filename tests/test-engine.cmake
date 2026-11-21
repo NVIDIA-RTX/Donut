@@ -346,7 +346,7 @@ set_property(TARGET donut_console_registration_fixture PROPERTY FOLDER "Donut/do
 # Native headless coverage, using WARP so no physical GPU or desktop is required.
 if (WIN32 AND DONUT_WITH_DX12)
     add_executable(test_memory_stats src/memory_stats.cpp)
-    target_link_libraries(test_memory_stats PRIVATE donut_engine dxgi)
+    target_link_libraries(test_memory_stats PRIVATE donut_engine d3d12 dxgi dxguid)
     if (NOT NVRHI_BUILD_SHARED)
         target_link_libraries(test_memory_stats PRIVATE nvrhi_d3d12)
     endif()
@@ -362,7 +362,7 @@ if (WIN32 AND DONUT_WITH_DX12)
     set_tests_properties(test_memory_stats_d3d12 PROPERTIES TIMEOUT 60)
 
     add_executable(test_scene_instance_buffer src/scene_instance_buffer.cpp)
-    target_link_libraries(test_scene_instance_buffer PRIVATE donut_engine dxgi)
+    target_link_libraries(test_scene_instance_buffer PRIVATE donut_engine d3d12 dxgi dxguid)
     if (NOT NVRHI_BUILD_SHARED)
         target_link_libraries(test_scene_instance_buffer PRIVATE nvrhi_d3d12)
     endif()
