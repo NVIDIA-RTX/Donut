@@ -263,6 +263,14 @@ namespace
         f.Expect("a parent, its later-indexed child and a later node: written in index order", { { 3, 4 }, { 60, 61 }, { 101, 102 } });
         f.Expect("all three catch up", { { 3, 4 }, { 60, 61 }, { 101, 102 } });
 
+        f.Move(20, 6.0);
+        f.Attach(f.nodes[20]);
+        f.Expect("a parent moved in the refresh that attaches a child to it: the whole array", { { 0, 1024 } });
+        f.Expect("the parent and its new child catch up", { { 20, 21 }, { 102, 103 } });
+        f.Move(20, 7.0);
+        f.Expect("the parent moves again: its record and its child's", { { 20, 21 }, { 102, 103 } });
+        f.Expect("both catch up again", { { 20, 21 }, { 102, 103 } });
+
         f.empty->SetTranslation(dm::double3(0.0, 1.0, 0.0));
         f.Expect("a node with no instance under it moved: nothing written", {});
         f.Expect("its catch-up writes nothing either", {});
