@@ -557,7 +557,8 @@ namespace donut::engine
         [[nodiscard]] const std::vector<std::shared_ptr<SceneCamera>>& GetCameras() const { return m_Cameras; }
         [[nodiscard]] const std::vector<std::shared_ptr<Light>>& GetLights() const { return m_Lights; }
         [[nodiscard]] bool HasPendingStructureChanges() const { return m_Root && (m_Root->m_Dirty & SceneGraphNode::DirtyFlags::SubgraphStructure) != 0; }
-        [[nodiscard]] bool HasPendingTransformChanges() const { return m_Root && (m_Root->m_Dirty & (SceneGraphNode::DirtyFlags::SubgraphTransforms | SceneGraphNode::DirtyFlags::SubgraphPrevTransforms)) != 0; }
+        // A root that moved keeps PrevTransform itself: no parent turns it into SubgraphPrevTransforms.
+        [[nodiscard]] bool HasPendingTransformChanges() const { return m_Root && (m_Root->m_Dirty & (SceneGraphNode::DirtyFlags::SubgraphTransforms | SceneGraphNode::DirtyFlags::SubgraphPrevTransforms | SceneGraphNode::DirtyFlags::PrevTransform)) != 0; }
         // Instance indices of the mesh instances whose current or previous transform the last Refresh() changed, in
         // walk order. Empty after a refresh that applied structure changes, which re-indexes every instance.
         [[nodiscard]] const std::vector<uint32_t>& GetTransformChangedInstances() const { return m_TransformChangedInstances; }
