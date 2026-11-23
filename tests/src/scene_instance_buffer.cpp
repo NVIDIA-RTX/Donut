@@ -110,12 +110,18 @@ namespace
         std::vector<uint8_t> unpoisoned; // the buffer's contents had it not been poisoned
         uint32_t frame = 0;
 
-        Fixture(nvrhi::IDevice* device, const char* shaderPath, size_t instanceCount) : device(device)
+        // meshOnRoot: the root itself owns the only mesh instance and has no children.
+        Fixture(nvrhi::IDevice* device, const char* shaderPath, size_t instanceCount, bool meshOnRoot = false) : device(device)
         {
             fs->mount("/donut", std::filesystem::path(shaderPath));
             shaders = std::make_unique<ShaderFactory>(device, fs, "/");
             scene = std::make_unique<PoisonedScene>(device, *shaders, fs, nullptr, nullptr, nullptr);
             graph = scene->CreateSceneGraph();
+            if (meshOnRoot)
+            {
+                root->SetLeaf(std::make_shared<MeshInstance>(mesh));
+                nodes.push_back(root);
+            }
             graph->SetRootNode(root);
             mesh->buffers = std::make_shared<BufferGroup>(); // RefreshBuffers points every mesh's group at the instance buffer
             other->buffers = std::make_shared<BufferGroup>();
@@ -123,7 +129,8 @@ namespace
                 AddGeometry(other);
             for (size_t i = 0; i < instanceCount; ++i)
                 Attach(root);
-            graph->Attach(root, empty);
+            if (!meshOnRoot)
+                graph->Attach(root, empty);
             commandList = device->createCommandList();
             scene->commandList = commandList;
         }
@@ -456,6 +463,19 @@ namespace
         f.Expect("re-parent: the sibling catches up", { { 4, 5 } });
         f.Expect("re-parent: settled after the sibling", {});
     }
+
+    // The root owns the only mesh and has no children, so no parent turns its PrevTransform into SubgraphPrevTransforms.
+    void RunMeshOnRootScenario(nvrhi::IDevice* device, const char* shaderPath)
+    {
+        Fixture f(device, shaderPath, 0, true);
+        f.Expect("mesh on a childless root: load", { { 0, 1024 } });
+        f.Expect("mesh on a childless root: nothing to catch up", {});
+        f.Move(0, 1.0);
+        f.Expect("mesh on a childless root: the root moves", { { 0, 1 } });
+        f.Expect("mesh on a childless root: the root catches up", { { 0, 1 } });
+        f.ExpectAtRest("mesh on a childless root: at rest after the catch-up", 0, dm::double3(0.0, 1.0, 0.0));
+        f.Expect("mesh on a childless root: settled", {});
+    }
 }
 
 int main(int argc, char** argv)
@@ -490,6 +510,7 @@ int main(int argc, char** argv)
         nvrhi::DeviceHandle device = nvrhi::d3d12::createDevice(desc);
         RunScenarios(device, argv[2]);
         RunReparentScenario(device, argv[2]);
+        RunMeshOnRootScenario(device, argv[2]);
         device->waitForIdle();
         device->runGarbageCollection();
         check(messages.errors == 0, "no backend errors");
