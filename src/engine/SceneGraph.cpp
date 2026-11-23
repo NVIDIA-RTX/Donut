@@ -1044,10 +1044,11 @@ void SceneGraph::Refresh(uint32_t frameIndex)
             current->m_SubgraphContent = current->m_LeafContent;
         }
 
-        // store the update frame number for skinned groups
+        // store the update frame number for skinned groups. Skinning is relative to the instance's node, so an ancestor
+        // moved by a transform edit is left out (a whole model moving needs no skinning); one an attach moved is not.
         if (auto meshReference = dynamic_cast<SkinnedMeshReference*>(current->m_Leaf.get()))
         {
-            if (currentTransformUpdated)
+            if (currentTransformUpdated || (structureDirty && context.supergraphTransformUpdated))
             {
                 auto instance = meshReference->m_Instance.lock();
                 if (instance)

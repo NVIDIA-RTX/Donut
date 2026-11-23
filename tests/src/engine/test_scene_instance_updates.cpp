@@ -262,6 +262,30 @@ namespace
         return pass && skinnedAgain;
     }
 
+    // A settled group holding a joint, attached under a translated node: the joint moves with the group, though only the
+    // group's own world transform shows the change, so its skinned instance is skinned again.
+    bool TestSkinnedJointGroupReattached()
+    {
+        TestScene scene;
+        auto skinned = std::make_shared<SkinnedMeshInstance>(std::make_shared<SceneTypeFactory>(), std::make_shared<MeshInfo>());
+        auto jointGroup = scene.graph->Attach(scene.root, std::make_shared<SceneGraphNode>());
+        auto joint = scene.graph->Attach(jointGroup, std::make_shared<SceneGraphNode>());
+        joint->SetLeaf(std::make_shared<SkinnedMeshReference>(skinned));
+        skinned->joints.push_back({ joint, dm::float4x4::identity() });
+        scene.leaves.push_back(scene.graph->AttachLeafNode(scene.root, skinned));
+        auto parent = scene.graph->Attach(scene.root, std::make_shared<SceneGraphNode>());
+        parent->SetTranslation(dm::double3(0.0, 5.0, 0.0));
+        bool pass = scene.Refresh({}, "load");
+        pass &= scene.Refresh({}, "settled");
+        scene.graph->Detach(jointGroup);
+        scene.graph->Attach(parent, jointGroup);
+        pass &= scene.Refresh({}, "the joint's group attached under a translated node: the structure refresh reports nothing");
+        const bool skinnedAgain = skinned->GetLastUpdateFrameIndex() == scene.frame - 1;
+        if (!skinnedAgain)
+            fprintf(stderr, "the joint moved with its re-attached group did not mark its skinned instance for skinning\n");
+        return pass && skinnedAgain;
+    }
+
     bool CheckPlan(const std::vector<uint32_t>& indices, size_t recordCount, uint32_t mergeGap, size_t maxWrites,
         const std::vector<RecordRange>& expected, const char* step)
     {
@@ -356,6 +380,7 @@ int main(int, char**)
     pass &= ReportTestResult("Reparent under a new group", TestReparentUnderNewGroup());
     pass &= ReportTestResult("Skinned mesh", TestSkinnedMesh());
     pass &= ReportTestResult("Skinned joint re-attached", TestSkinnedJointReattached());
+    pass &= ReportTestResult("Skinned joint's group re-attached", TestSkinnedJointGroupReattached());
     pass &= ReportTestResult("Write plan cases", TestPlanCases());
     pass &= ReportTestResult("Write plan properties", TestPlanProperties());
     return pass ? 0 : 1;
