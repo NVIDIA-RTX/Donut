@@ -11,7 +11,7 @@ Donut has originated from the VRWorks Multi-Projection SDK and has been improved
 * Windows or Linux (x64 or ARM64)
 * CMake 3.31
 * A C++ 17 compiler (Visual Studio 2022, GCC 11 or Clang 14)
-* A shader compiler (DXC for DX12, DXC-SPIR-V for Vulkan - the newer the better)
+* An HLSL 2021-capable shader compiler (DXC for DX12, DXC-SPIR-V for Vulkan). Compile shaders that include Donut's `bindless.h` with `-HV 2021` (ShaderMake: `--hlsl2021`).
 
 When `DONUT_WITH_NVRHI` is enabled (the default), `donut_engine` requires the C++17 `float` overloads of `std::from_chars` and `std::to_chars`, including general-format precision. Use the MSVC STL supplied with Visual Studio 2022, [libstdc++ 11 or newer](https://gcc.gnu.org/gcc-11/changes.html#libstdcxx), or [libc++ 20 or newer](https://libcxx.llvm.org/Status/Cxx17.html). Clang's version alone is insufficient: its selected standard-library headers and linked libraries must provide these overloads. CMake verifies this requirement with a compile-and-link check during configuration.
 
@@ -80,6 +80,8 @@ Supported glTF extensions:
 * `MSFT_texture_dds`.
 
 In addition to glTF, Donut supports its own [JSON-based scene layout files](doc/SceneFile.md). Those files can load multiple glTF models and combine them into a larger scene graph, also add lights, cameras, animations, and apply animations to scene nodes imported from the models using their paths.
+
+GPU texture coordinates support optional FP16 and bounds-normalized UNORM16 storage alongside the default FP32 format. See [texture coordinate storage](doc/TextureCoordinates.md) for configuration and application integration.
 
 ### Scene memory statistics
 

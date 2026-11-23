@@ -21,6 +21,7 @@
 */
 
 #include <donut/render/DepthPass.h>
+#include "TexCoordUtils.h"
 #include <donut/render/DrawStrategy.h>
 #include <donut/engine/ShaderFactory.h>
 #include <donut/engine/SceneTypes.h>
@@ -62,10 +63,28 @@ void DepthPass::Init(ShaderFactory& shaderFactory, const CreateParameters& param
 {
     m_UseInputAssembler = params.useInputAssembler;
 
+    m_OptimizedFloatVertexShader = nullptr;
+    m_UnormInputBindingSet = nullptr;
+    m_InputBindingSets.clear();
+    for (auto& pipeline : m_Pipelines)
+        pipeline = nullptr;
+
+    if (params.useStockInputAssemblerSpecializations && m_UseInputAssembler)
+    {
+        std::vector<ShaderMacro> macros = { { "DECODE_TEXCOORD", "0" } };
+        // A missing optimized shader leaves the generic input path available.
+        m_OptimizedFloatVertexShader = shaderFactory.CreateAutoShader("donut/passes/depth_vs.hlsl", "input_assembler",
+            DONUT_MAKE_PLATFORM_SHADER(g_depth_vs_input_assembler), &macros, nvrhi::ShaderType::Vertex);
+    }
+
     m_VertexShader = CreateVertexShader(shaderFactory, params);
     m_PixelShader = CreatePixelShader(shaderFactory, params);
+    m_InputLayouts = {};
     m_InputLayout = CreateInputLayout(params);
+    m_CreateParameters = params;
     m_InputBindingLayout = CreateInputBindingLayout();
+    if (m_OptimizedFloatVertexShader)
+        m_UnormInputBindingSet = DepthPass::CreateInputBindingSet(nullptr);
 
     if (params.materialBindings)
         m_MaterialBindings = params.materialBindings;
@@ -94,8 +113,9 @@ nvrhi::ShaderHandle DepthPass::CreateVertexShader(ShaderFactory& shaderFactory, 
 
     if (params.useInputAssembler)
     {
+        std::vector<ShaderMacro> macros = { { "DECODE_TEXCOORD", "1" } };
         return shaderFactory.CreateAutoShader(sourceFileName, "input_assembler",
-            DONUT_MAKE_PLATFORM_SHADER(g_depth_vs_input_assembler), nullptr, nvrhi::ShaderType::Vertex);
+            DONUT_MAKE_PLATFORM_SHADER(g_depth_vs_input_assembler), &macros, nvrhi::ShaderType::Vertex);
     }
     else
     {
@@ -111,12 +131,17 @@ nvrhi::ShaderHandle DepthPass::CreatePixelShader(ShaderFactory& shaderFactory, c
 
 nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(const CreateParameters& params)
 {
+    return CreateInputLayout(params, TexCoordFormat::Float32);
+}
+
+nvrhi::InputLayoutHandle DepthPass::CreateInputLayout(const CreateParameters& params, TexCoordFormat texCoordFormat)
+{
     if (params.useInputAssembler)
     {
         nvrhi::VertexAttributeDesc aInputDescs[] =
         {
             GetVertexAttributeDesc(VertexAttribute::Position, "POSITION", 0),
-            GetVertexAttributeDesc(VertexAttribute::TexCoord1, "TEXCOORD", 1),
+            GetVertexAttributeDesc(VertexAttribute::TexCoord1, "TEXCOORD", 1, texCoordFormat),
             GetVertexAttributeDesc(VertexAttribute::Transform, "TRANSFORM", 2)
         };
 
@@ -167,9 +192,24 @@ std::shared_ptr<MaterialBindingCache> DepthPass::CreateMaterialBindingCache(Comm
 nvrhi::GraphicsPipelineHandle DepthPass::CreateGraphicsPipeline(PipelineKey key,
     nvrhi::FramebufferInfo const& framebufferInfo)
 {
+    const auto texCoordFormat = static_cast<TexCoordFormat>(key.bits.texCoordFormat);
+    const bool useStockFloatShader = detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, texCoordFormat);
+    const auto& vertexShader = useStockFloatShader ? m_OptimizedFloatVertexShader : m_VertexShader;
+    if (size_t(texCoordFormat) >= m_InputLayouts.size())
+        return nullptr;
+    auto& inputLayout = texCoordFormat == TexCoordFormat::Float32
+        ? m_InputLayout : m_InputLayouts[size_t(texCoordFormat)];
+
+    if (texCoordFormat != TexCoordFormat::Float32 && !inputLayout)
+    {
+        inputLayout = CreateInputLayout(m_CreateParameters, texCoordFormat);
+        if (!inputLayout)
+            return nullptr;
+    }
+
     nvrhi::GraphicsPipelineDesc pipelineDesc;
-    pipelineDesc.inputLayout = m_InputLayout;
-    pipelineDesc.VS = m_VertexShader;
+    pipelineDesc.inputLayout = inputLayout;
+    pipelineDesc.VS = vertexShader;
     pipelineDesc.PS = nullptr;
     pipelineDesc.renderState.rasterState.depthBias = m_DepthBias;
     pipelineDesc.renderState.rasterState.depthBiasClamp = m_DepthBiasClamp;
@@ -188,7 +228,7 @@ nvrhi::GraphicsPipelineHandle DepthPass::CreateGraphicsPipeline(PipelineKey key,
         pipelineDesc.bindingLayouts.push_back(m_MaterialBindings->GetLayout());
     }
 
-    if (!m_UseInputAssembler)
+    if (!useStockFloatShader)
         pipelineDesc.bindingLayouts.push_back(m_InputBindingLayout);
 
     return m_Device->createGraphicsPipeline(pipelineDesc, framebufferInfo);
@@ -196,39 +236,41 @@ nvrhi::GraphicsPipelineHandle DepthPass::CreateGraphicsPipeline(PipelineKey key,
 
 nvrhi::BindingLayoutHandle DepthPass::CreateInputBindingLayout()
 {
-    if (m_UseInputAssembler)
-        return nullptr;
-
-    auto bindingLayoutDesc = nvrhi::BindingLayoutDesc()
+    auto desc = nvrhi::BindingLayoutDesc()
         .setVisibility(nvrhi::ShaderType::Vertex)
         .setRegisterSpaceAndDescriptorSet(DEPTH_SPACE_INPUT)
-        .addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER))
-        .addItem(nvrhi::BindingLayoutItem::RawBuffer_SRV(DEPTH_BINDING_VERTEX_BUFFER))
         .addItem(nvrhi::BindingLayoutItem::PushConstants(DEPTH_BINDING_PUSH_CONSTANTS, sizeof(DepthPushConstants)));
-        
-    return m_Device->createBindingLayout(bindingLayoutDesc);
+    if (!m_UseInputAssembler)
+        desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER))
+            .addItem(nvrhi::BindingLayoutItem::RawBuffer_SRV(DEPTH_BINDING_VERTEX_BUFFER));
+    return m_Device->createBindingLayout(desc);
 }
 
 nvrhi::BindingSetHandle DepthPass::CreateInputBindingSet(const BufferGroup* bufferGroup)
 {
-    auto bindingSetDesc = nvrhi::BindingSetDesc()
-        .addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
-        .addItem(nvrhi::BindingSetItem::RawBuffer_SRV(DEPTH_BINDING_VERTEX_BUFFER, bufferGroup->vertexBuffer))
-        .addItem(nvrhi::BindingSetItem::PushConstants(DEPTH_BINDING_PUSH_CONSTANTS, sizeof(DepthPushConstants)));
-
-    return m_Device->createBindingSet(bindingSetDesc, m_InputBindingLayout);
+    auto desc = nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::PushConstants(
+        DEPTH_BINDING_PUSH_CONSTANTS, sizeof(DepthPushConstants)));
+    if (!m_UseInputAssembler)
+        desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(DEPTH_BINDING_INSTANCE_BUFFER, bufferGroup->instanceBuffer))
+            .addItem(nvrhi::BindingSetItem::RawBuffer_SRV(DEPTH_BINDING_VERTEX_BUFFER, bufferGroup->vertexBuffer));
+    return m_Device->createBindingSet(desc, m_InputBindingLayout);
 }
 
 nvrhi::BindingSetHandle DepthPass::GetOrCreateInputBindingSet(const BufferGroup* bufferGroup)
 {
+    // nullptr means the stock FP32/FP16 specialization needs no additional input binding.
+    if (detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, bufferGroup->texCoordFormat))
+        return nullptr;
+    if (m_OptimizedFloatVertexShader && bufferGroup->texCoordFormat == TexCoordFormat::Unorm16)
+        return m_UnormInputBindingSet;
+
     auto it = m_InputBindingSets.find(bufferGroup);
     if (it == m_InputBindingSets.end())
     {
-        auto bindingSet = CreateInputBindingSet(bufferGroup);
-        m_InputBindingSets[bufferGroup] = bindingSet;
-        return bindingSet;
+        auto bindings = CreateInputBindingSet(bufferGroup);
+        m_InputBindingSets[bufferGroup] = bindings;
+        return bindings;
     }
-
     return it->second;
 }
 
@@ -238,21 +280,36 @@ void DepthPass::SetPushConstants(
     nvrhi::GraphicsState& state,
     nvrhi::DrawArguments& args)
 {
-    if (m_UseInputAssembler)
-        return;
-        
     auto& context = static_cast<Context&>(abstractContext);
+    if (detail::CanUseStockFloatInputAssembler(m_OptimizedFloatVertexShader, context.texCoordFormat))
+        return;
+    if (m_OptimizedFloatVertexShader && context.texCoordFormat == TexCoordFormat::Unorm16)
+    {
+        DepthPushConstants constants = {};
+        constants.texCoordFormat = uint32_t(TexCoordFormat::Unorm16);
+        constants.texCoordScaleBias = detail::GetTexCoordScaleBias(
+            context.texCoordFormat, context.inputBuffers, context.geometry, args.startVertexLocation);
+        if (!detail::UpdateTexCoordScaleBiasCache(constants.texCoordScaleBias, context.lastTexCoordScaleBias,
+            context.enablePushConstantCaching, context.pushConstantsValid))
+            return;
+        commandList->setPushConstants(&constants, sizeof(constants));
+        return;
+    }
 
-    DepthPushConstants constants;
+    DepthPushConstants constants = {};
     constants.startInstanceLocation = args.startInstanceLocation;
     constants.startVertexLocation = args.startVertexLocation;
     constants.positionOffset = context.positionOffset;
     constants.texCoordOffset = context.texCoordOffset;
-
+    constants.texCoordFormat = uint32_t(context.texCoordFormat);
+    constants.texCoordScaleBias = detail::GetTexCoordScaleBias(
+        context.texCoordFormat, context.inputBuffers, context.geometry, args.startVertexLocation);
     commandList->setPushConstants(&constants, sizeof(constants));
-
-    args.startInstanceLocation = 0;
-    args.startVertexLocation = 0;
+    if (!m_UseInputAssembler)
+    {
+        args.startInstanceLocation = 0;
+        args.startVertexLocation = 0;
+    }
 }
 
 ViewType::Enum DepthPass::GetSupportedViewTypes() const
@@ -263,6 +320,7 @@ ViewType::Enum DepthPass::GetSupportedViewTypes() const
 void DepthPass::SetupView(GeometryPassContext& abstractContext, nvrhi::ICommandList* commandList, const engine::IView* view, const engine::IView* viewPrev)
 {
     auto& context = static_cast<Context&>(abstractContext);
+    context.pushConstantsValid = false;
     
     DepthPassConstants depthConstants = {};
     depthConstants.matWorldToClip = view->GetViewProjectionMatrix();
@@ -307,7 +365,7 @@ bool DepthPass::SetupMaterial(GeometryPassContext& abstractContext, const engine
         return false;
     }
     
-    if (!m_UseInputAssembler)
+    if (context.inputBindingSet)
         state.bindings.push_back(context.inputBindingSet);
 
     nvrhi::FramebufferInfo const& framebufferInfo = state.framebuffer->getFramebufferInfo();
@@ -334,6 +392,11 @@ void DepthPass::SetupInputBuffers(GeometryPassContext& abstractContext, const en
 {
     auto& context = static_cast<Context&>(abstractContext);
 
+    context.inputBuffers = buffers;
+    context.inputBindingSet = GetOrCreateInputBindingSet(buffers);
+    context.texCoordFormat = buffers->texCoordFormat;
+    context.keyTemplate.bits.texCoordFormat = uint8_t(m_UseInputAssembler ? buffers->texCoordFormat : TexCoordFormat::Float32);
+
     state.indexBuffer = { buffers->indexBuffer, nvrhi::Format::R32_UINT, 0 };
 
     if (m_UseInputAssembler)
@@ -346,7 +409,6 @@ void DepthPass::SetupInputBuffers(GeometryPassContext& abstractContext, const en
     }
     else
     {
-        context.inputBindingSet = GetOrCreateInputBindingSet(buffers);
         context.positionOffset = uint32_t(buffers->getVertexBufferRange(VertexAttribute::Position).byteOffset);
         context.texCoordOffset = uint32_t(buffers->getVertexBufferRange(VertexAttribute::TexCoord1).byteOffset);
     }
