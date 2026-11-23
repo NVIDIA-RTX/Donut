@@ -180,6 +180,88 @@ namespace
         return pass;
     }
 
+    // A settled node with a child, moved under a new group that is attached where its own world transform does not
+    // change: only the moved node shows the change, and its subgraph must follow it.
+    bool TestReparentUnderNewGroup()
+    {
+        TestScene scene;
+        scene.mesh->objectSpaceBounds = dm::box3(dm::float3(-1.f), dm::float3(1.f));
+        scene.group->SetTranslation(dm::double3(0.0, 50.0, 0.0));
+        auto child = scene.graph->AttachLeafNode(scene.leaves[0], std::make_shared<MeshInstance>(scene.mesh));
+        child->SetTranslation(dm::double3(0.0, 0.0, 1.0));
+        scene.leaves.push_back(child); // leaf 4, under leaf 0
+        bool pass = scene.Refresh({}, "load");
+        pass &= scene.Refresh({ 0, 1, 4 }, "catch-up after load");
+        pass &= scene.Refresh({}, "settled");
+
+        auto newGroup = std::make_shared<SceneGraphNode>();
+        scene.graph->Detach(scene.leaves[0]);
+        scene.graph->Attach(newGroup, scene.leaves[0]); // attached while neither is in a graph
+        scene.graph->Attach(scene.root, newGroup);
+        pass &= scene.Refresh({}, "structure refresh reports nothing");
+        pass &= scene.Refresh({ 0, 4 }, "the moved node and its child catch up");
+        pass &= scene.Refresh({}, "settled under the new group");
+
+        // The moved node's box holds its own unit box at the origin and its child's at (0, 0, 1).
+        const dm::box3 expectedBox(dm::float3(-1.f, -1.f, -1.f), dm::float3(1.f, 1.f, 2.f));
+        auto checkPlacement = [&](const char* step)
+        {
+            const dm::double3 childPosition = child->GetLocalToWorldTransform().m_translation;
+            if (any(childPosition != dm::double3(0.0, 0.0, 1.0)))
+            {
+                fprintf(stderr, "%s: the child kept its old world position (%g, %g, %g)\n", step, childPosition.x, childPosition.y, childPosition.z);
+                pass = false;
+            }
+            const dm::box3& box = scene.leaves[0]->GetGlobalBoundingBox();
+            if (any(box.m_mins != expectedBox.m_mins) || any(box.m_maxs != expectedBox.m_maxs))
+            {
+                fprintf(stderr, "%s: the moved node's box is (%g, %g, %g)..(%g, %g, %g)\n", step, box.m_mins.x, box.m_mins.y,
+                    box.m_mins.z, box.m_maxs.x, box.m_maxs.y, box.m_maxs.z);
+                pass = false;
+            }
+        };
+        checkPlacement("under the new group");
+
+        // Back under the translated group, then into two new groups, the outer one attached where neither moves.
+        scene.graph->Detach(scene.leaves[0]);
+        scene.graph->Attach(scene.group, scene.leaves[0]);
+        pass &= scene.Refresh({}, "back under the group: structure refresh reports nothing");
+        pass &= scene.Refresh({ 0, 4 }, "back under the group: the node and its child catch up");
+        auto inner = std::make_shared<SceneGraphNode>();
+        auto outer = std::make_shared<SceneGraphNode>();
+        scene.graph->Detach(scene.leaves[0]);
+        scene.graph->Attach(inner, scene.leaves[0]);
+        scene.graph->Attach(outer, inner);
+        scene.graph->Attach(scene.root, outer);
+        pass &= scene.Refresh({}, "two new groups: structure refresh reports nothing");
+        pass &= scene.Refresh({ 0, 4 }, "two new groups: the moved node and its child catch up");
+        pass &= scene.Refresh({}, "settled under two new groups");
+        checkPlacement("under two new groups");
+        return pass;
+    }
+
+    // A joint attached under a translated node moves without a transform edit: its skinned instance is skinned again.
+    bool TestSkinnedJointReattached()
+    {
+        TestScene scene;
+        auto skinned = std::make_shared<SkinnedMeshInstance>(std::make_shared<SceneTypeFactory>(), std::make_shared<MeshInfo>());
+        auto joint = scene.graph->Attach(scene.root, std::make_shared<SceneGraphNode>());
+        joint->SetLeaf(std::make_shared<SkinnedMeshReference>(skinned));
+        skinned->joints.push_back({ joint, dm::float4x4::identity() });
+        scene.leaves.push_back(scene.graph->AttachLeafNode(scene.root, skinned));
+        auto parent = scene.graph->Attach(scene.root, std::make_shared<SceneGraphNode>());
+        parent->SetTranslation(dm::double3(0.0, 5.0, 0.0));
+        bool pass = scene.Refresh({}, "load");
+        pass &= scene.Refresh({}, "settled");
+        scene.graph->Detach(joint);
+        scene.graph->Attach(parent, joint);
+        pass &= scene.Refresh({}, "the joint attached under a translated node: the structure refresh reports nothing");
+        const bool skinnedAgain = skinned->GetLastUpdateFrameIndex() == scene.frame - 1;
+        if (!skinnedAgain)
+            fprintf(stderr, "the re-attached joint did not mark its skinned instance for skinning\n");
+        return pass && skinnedAgain;
+    }
+
     bool CheckPlan(const std::vector<uint32_t>& indices, size_t recordCount, uint32_t mergeGap, size_t maxWrites,
         const std::vector<RecordRange>& expected, const char* step)
     {
@@ -271,7 +353,9 @@ int main(int, char**)
     pass &= ReportTestResult("Group moves", TestGroupMoves());
     pass &= ReportTestResult("Camera only moves", TestCameraOnlyMoves());
     pass &= ReportTestResult("Move with a structure change", TestMoveWithStructureChange());
+    pass &= ReportTestResult("Reparent under a new group", TestReparentUnderNewGroup());
     pass &= ReportTestResult("Skinned mesh", TestSkinnedMesh());
+    pass &= ReportTestResult("Skinned joint re-attached", TestSkinnedJointReattached());
     pass &= ReportTestResult("Write plan cases", TestPlanCases());
     pass &= ReportTestResult("Write plan properties", TestPlanProperties());
     return pass ? 0 : 1;

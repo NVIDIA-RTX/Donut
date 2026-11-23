@@ -690,6 +690,9 @@ std::shared_ptr<SceneGraphNode> SceneGraph::Attach(const std::shared_ptr<SceneGr
         assert(parent);
         parent->m_Children.push_back(child);
         child->m_Parent = parent.get();
+        // Mark the path, as an attach in a graph does, so the walk reaches the child once this subgraph joins one.
+        child->PropagateDirtyFlags(SceneGraphNode::DirtyFlags::SubgraphStructure
+            | (child->m_Dirty & SceneGraphNode::DirtyFlags::SubgraphMask));
         return child;
     }
 
@@ -1018,7 +1021,8 @@ void SceneGraph::Refresh(uint32_t frameIndex)
             currentTransformUpdated = true;
 
         // initialize the global bbox of the current node, start with the leaf (or an empty box if there is no leaf)
-        if ((current->m_Dirty & (SceneGraphNode::DirtyFlags::SubgraphStructure | SceneGraphNode::DirtyFlags::SubgraphTransforms)) != 0 || context.supergraphTransformUpdated)
+        if ((current->m_Dirty & (SceneGraphNode::DirtyFlags::SubgraphStructure | SceneGraphNode::DirtyFlags::SubgraphTransforms)) != 0
+            || currentTransformUpdated || context.supergraphTransformUpdated)
         {
             current->m_GlobalBoundingBox = dm::box3::empty();
             if (current->m_Leaf)
@@ -1043,7 +1047,7 @@ void SceneGraph::Refresh(uint32_t frameIndex)
         // store the update frame number for skinned groups
         if (auto meshReference = dynamic_cast<SkinnedMeshReference*>(current->m_Leaf.get()))
         {
-            if ((current->m_Dirty & SceneGraphNode::DirtyFlags::LocalTransform) != 0)
+            if (currentTransformUpdated)
             {
                 auto instance = meshReference->m_Instance.lock();
                 if (instance)
@@ -1055,7 +1059,8 @@ void SceneGraph::Refresh(uint32_t frameIndex)
 
         // advance to the next node
         bool subgraphNeedsRefresh = (current->m_Dirty & SceneGraphNode::DirtyFlags::SubgraphMask) != 0;
-        int deltaDepth = walker.Next(subgraphNeedsRefresh || context.supergraphTransformUpdated || context.supergraphContentUpdate);
+        int deltaDepth = walker.Next(subgraphNeedsRefresh || currentTransformUpdated || context.supergraphTransformUpdated
+            || context.supergraphContentUpdate);
 
         // save the dirty flag to update the same nodes' previous transforms on the next frame
         current->m_Dirty = (currentTransformUpdated || context.supergraphTransformUpdated)
