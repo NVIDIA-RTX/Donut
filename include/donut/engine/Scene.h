@@ -51,6 +51,18 @@ namespace donut::engine
     class DescriptorTableManager;
     class GltfImporter;
     
+    struct RecordRange
+    {
+        uint32_t first = 0;
+        uint32_t count = 0;
+    };
+
+    // Plans the buffer writes for the records at 'sortedIndices' (ascending, unique, each below 'recordCount'): runs of
+    // records joined across gaps of up to 'mergeGap' records, at most 'maxWrites' of them (the narrowest gaps are closed
+    // first), or a single write of all 'recordCount' records when the runs would cover half of them or more.
+    void PlanRecordWrites(const std::vector<uint32_t>& sortedIndices, size_t recordCount, uint32_t mergeGap, size_t maxWrites,
+        std::vector<RecordRange>& ranges, std::vector<uint32_t>& gapScratch);
+
     class Scene
     {
     protected:
@@ -74,11 +86,38 @@ namespace donut::engine
         nvrhi::BindingLayoutHandle m_SkinningBindingLayout;
 
         bool m_RayTracingSupported = false;
+        // What the graph refreshes since the last RefreshBuffers changed: RefreshSceneGraph accumulates, and the first one
+        // after a RefreshBuffers starts over.
         bool m_SceneTransformsChanged = false;
         bool m_SceneStructureChanged = false;
+        bool m_BuffersRefreshed = true;
 
         struct Resources; // Hide the implementation to avoid including <material_cb.h> and <bindless.h> here
         std::shared_ptr<Resources> m_Resources;
+
+        // The instances whose transforms those graph refreshes changed, possibly repeated; empty after a structure change.
+        std::vector<uint32_t> m_ChangedInstances;
+        // WriteChangedInstances scratch, kept to reuse its capacity.
+        std::vector<RecordRange> m_InstanceWriteRanges;
+        std::vector<uint32_t> m_InstanceWriteGaps;
+        bool m_InstanceRewriteRequested = false;
+
+        // The instance record fields that come from the mesh rather than the node.
+        struct MeshRecordFields
+        {
+            const MeshInfo* mesh = nullptr; // identifies the entry; never dereferenced
+            uint32_t numGeometries = 0;
+            uint32_t firstGeometryIndex = 0;
+            uint32_t flags = 0;
+
+            bool operator==(const MeshRecordFields& other) const
+            {
+                return mesh == other.mesh && numGeometries == other.numGeometries
+                    && firstGeometryIndex == other.firstGeometryIndex && flags == other.flags;
+            }
+        };
+        // Debug builds: each mesh's fields as of the last full instance write. Empty in release builds.
+        std::vector<MeshRecordFields> m_MeshRecordFields;
 
         void LoadModelAsync(
             uint32_t index,
@@ -102,6 +141,11 @@ namespace donut::engine
         void WriteMaterialBuffer(nvrhi::ICommandList* commandList) const;
         void WriteGeometryBuffer(nvrhi::ICommandList* commandList) const;
         void WriteInstanceBuffer(nvrhi::ICommandList* commandList) const;
+        void WriteChangedInstances(nvrhi::ICommandList* commandList);
+        static MeshRecordFields GetMeshRecordFields(const MeshInfo& mesh);
+        // Debug builds: whether every mesh's record fields still match the last full instance write; logs the first mesh
+        // that differs. Release builds keep no copy and return true.
+        bool InstanceRecordsMatchMeshes() const;
 
         virtual void CreateMeshBuffers(nvrhi::ICommandList* commandList);
         virtual nvrhi::BufferHandle CreateMaterialBuffer();
@@ -128,6 +172,14 @@ namespace donut::engine
 
         // Creates missing buffers, uploads vertex buffers, instance data, materials, etc.
         void RefreshBuffers(nvrhi::ICommandList* commandList, uint32_t frameIndex);
+
+        // Makes the next RefreshBuffers rewrite every instance record. A record copies its mesh's curve flags (from
+        // MeshInfo::type), geometry count and first geometry index, and only a structure change or this call rewrites the
+        // records of instances that did not move. Call it after changing a mesh's type in place. A mesh's geometry list can
+        // change only while none of its instances is in the graph, which counts its geometries and materials, so that
+        // change always comes with a structure change. Debug builds assert when a refresh finds a mesh's record fields
+        // changed without either.
+        void RequestInstanceRewrite() { m_InstanceRewriteRequested = true; }
 
         // A combination of RefreshSceneGraph and RefreshBuffers
         void Refresh(nvrhi::ICommandList* commandList, uint32_t frameIndex);

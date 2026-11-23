@@ -965,6 +965,7 @@ void SceneGraph::Refresh(uint32_t frameIndex)
     };
 
     bool structureDirty = HasPendingStructureChanges();
+    m_TransformChangedInstances.clear();
 
     StackItem context;
     std::vector<StackItem> stack;
@@ -986,6 +987,15 @@ void SceneGraph::Refresh(uint32_t frameIndex)
         if (currentTransformUpdated)
         {
             current->UpdateLocalTransform();
+        }
+
+        // A node flagged PrevTransform moved on the previous refresh; its previous transform catches up now.
+        const bool instanceTransformsChanged = currentTransformUpdated || context.supergraphTransformUpdated
+            || (current->m_Dirty & SceneGraphNode::DirtyFlags::PrevTransform) != 0;
+        if (instanceTransformsChanged && !structureDirty && current->m_Leaf)
+        {
+            if (auto meshInstance = dynamic_cast<MeshInstance*>(current->m_Leaf.get()))
+                m_TransformChangedInstances.push_back(uint32_t(meshInstance->GetInstanceIndex()));
         }
 
         // update the global transform of the current node
