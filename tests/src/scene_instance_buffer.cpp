@@ -231,6 +231,25 @@ namespace
         // A graph refresh whose buffer refresh is skipped; the next Expect's refresh must write what it changed too.
         void GraphOnly() { scene->RefreshSceneGraph(frame++); }
 
+        // Record 'index' as the buffer holds it after the last refresh.
+        InstanceData Record(size_t index) const
+        {
+            InstanceData record;
+            std::memcpy(&record, unpoisoned.data() + index * sizeof(InstanceData), sizeof(record));
+            return record;
+        }
+
+        // Both transforms of record 'index' place it at 'position' with no rotation or scale: it is at rest there.
+        void ExpectAtRest(const std::string& step, size_t index, const dm::double3& position) const
+        {
+            float3x4 expected;
+            affineToColumnMajor(dm::affine3(dm::translation(position)), expected);
+            const InstanceData record = Record(index);
+            check(all(record.transform == expected) && all(record.prevTransform == expected),
+                step + ": record " + std::to_string(index) + " is not at rest at its world position");
+            std::printf("PASS: %s\n", step.c_str());
+        }
+
         size_t Capacity() const { return scene->GetInstanceBuffer()->getDesc().byteSize / sizeof(InstanceData); }
         void Move(size_t node, double y) { nodes[node]->SetTranslation(dm::double3(double(node), y, 0.0)); }
     };
@@ -393,6 +412,50 @@ namespace
         f.Expect("catch-up after the reallocation", { { 5, 6 } });
         f.Expect("settled after the reallocation", {});
     }
+
+    // A settled subtree detached and attached under another settled node moves without a transform edit: the structure
+    // refresh writes its new world transforms, all three levels of it, and the next refresh catches their previous
+    // transforms up, however much else moves.
+    void RunReparentScenario(nvrhi::IDevice* device, const char* shaderPath)
+    {
+        Fixture f(device, shaderPath, 4);
+        auto parent = f.graph->Attach(f.root, std::make_shared<SceneGraphNode>());
+        parent->SetTranslation(dm::double3(0.0, 50.0, 0.0));
+        f.Attach(parent); // a sibling of the subtree under its new parent, instance 4, at (4, 50, 0)
+        // The subtree: top at (10, 0, 0) under the root, its child one up in z, that child's child one further.
+        std::shared_ptr<SceneGraphNode> subtree[3];
+        for (int level = 0; level < 3; ++level)
+        {
+            subtree[level] = std::make_shared<SceneGraphNode>();
+            subtree[level]->SetLeaf(std::make_shared<MeshInstance>(f.mesh));
+            subtree[level]->SetTranslation(level == 0 ? dm::double3(10.0, 0.0, 0.0) : dm::double3(0.0, 0.0, 1.0));
+            if (level > 0)
+                f.graph->Attach(subtree[level - 1], subtree[level]);
+        }
+        f.graph->Attach(f.root, subtree[0]); // instances 5, 6 and 7
+        for (const auto& node : subtree)
+            f.nodes.push_back(node);
+        f.Expect("re-parent: load", { { 0, 1024 } });
+        f.Expect("re-parent: catch-up after load", { { 0, 8 } });
+        f.Expect("re-parent: settled", {});
+        f.ExpectAtRest("re-parent: the subtree's lowest node at rest before it moves", 7, dm::double3(10.0, 0.0, 2.0));
+
+        f.graph->Detach(subtree[0]);
+        f.graph->Attach(parent, subtree[0]); // re-registered at the end: instances 5, 6 and 7 again
+        f.Expect("re-parent: the attach writes the whole array", { { 0, 1024 } });
+        f.Expect("re-parent: the subtree's previous transforms catch up", { { 5, 8 } });
+        for (int level = 0; level < 3; ++level)
+            f.ExpectAtRest("re-parent: subtree level " + std::to_string(level) + " at rest under its new parent", 5 + level,
+                dm::double3(10.0, 50.0, double(level)));
+
+        f.Move(4, 1.0);
+        f.Expect("re-parent: a sibling moves, its record only", { { 4, 5 } });
+        for (int level = 0; level < 3; ++level)
+            f.ExpectAtRest("re-parent: subtree level " + std::to_string(level) + " still at rest", 5 + level,
+                dm::double3(10.0, 50.0, double(level)));
+        f.Expect("re-parent: the sibling catches up", { { 4, 5 } });
+        f.Expect("re-parent: settled after the sibling", {});
+    }
 }
 
 int main(int argc, char** argv)
@@ -426,6 +489,7 @@ int main(int argc, char** argv)
         desc.errorCB = &messages;
         nvrhi::DeviceHandle device = nvrhi::d3d12::createDevice(desc);
         RunScenarios(device, argv[2]);
+        RunReparentScenario(device, argv[2]);
         device->waitForIdle();
         device->runGarbageCollection();
         check(messages.errors == 0, "no backend errors");

@@ -1011,6 +1011,12 @@ void SceneGraph::Refresh(uint32_t frameIndex)
         }
         current->m_GlobalTransformFloat = dm::affine3(current->m_GlobalTransform);
 
+        // A node attached under a new parent moves without a transform edit: update its subgraph as if it had moved,
+        // which also makes its previous transform catch up on the next refresh.
+        if (structureDirty && !currentTransformUpdated && !context.supergraphTransformUpdated
+            && current->m_GlobalTransform != current->m_PrevGlobalTransform)
+            currentTransformUpdated = true;
+
         // initialize the global bbox of the current node, start with the leaf (or an empty box if there is no leaf)
         if ((current->m_Dirty & (SceneGraphNode::DirtyFlags::SubgraphStructure | SceneGraphNode::DirtyFlags::SubgraphTransforms)) != 0 || context.supergraphTransformUpdated)
         {
