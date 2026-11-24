@@ -45,7 +45,9 @@ if (NVRHI_TARGET_ARCH STREQUAL "x64")
     endif()
 endif()
 
-string(APPEND CMAKE_CXX_FLAGS_DEBUG " -D_DEBUG")
+if (NOT MSVC)
+    string(APPEND CMAKE_CXX_FLAGS_DEBUG " -D_DEBUG")
+endif()
 
 include(CMakeDependentOption)
 include(FetchContent)
