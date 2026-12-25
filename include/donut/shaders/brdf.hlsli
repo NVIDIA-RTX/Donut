@@ -231,13 +231,17 @@ float3 ImportanceSampleGGX_VNDF(float2 random, float roughness, float3 Ve, float
 
 float ImportanceSampleGGX_VNDF_PDF(float roughness, float3 N, float3 V, float3 L)
 {
+    float NoV = saturate(dot(N, V));
+    if (NoV <= 0.0)
+        return 0.0;
+
     float3 H = normalize(L + V);
     float NoH = saturate(dot(N, H));
-    float VoH = saturate(dot(V, H));
 
     float alpha = square(roughness);
     float D = square(alpha) / (M_PI * square(square(NoH) * square(alpha) + (1 - square(NoH))));
-    return (VoH > 0.0) ? D / (4.0 * VoH) : 0.0;
+    float G1 = G1_Smith(roughness, NoV);
+    return (D * G1) / (4.0 * NoV);
 }
 
 #endif // BRDF_HLSLI
