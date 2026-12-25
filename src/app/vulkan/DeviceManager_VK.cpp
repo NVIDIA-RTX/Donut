@@ -47,6 +47,8 @@ freely, subject to the following restrictions:
    distribution.
 */
 
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <queue>
 #include <unordered_set>
@@ -1004,7 +1006,7 @@ bool DeviceManager_VK::createSwapChain()
         desc.pNext = &imageFormatListCreateInfo;
 
     const vk::Result res = m_VulkanDevice.createSwapchainKHR(&desc, nullptr, &m_SwapChain);
-    if (res != vk::Result::eSuccess)
+    if (res != vk::Result::eSuccess && res != vk::Result::eSuboptimalKHR)
     {
         log::error("Failed to create a Vulkan swap chain, error code = %s", nvrhi::vulkan::resultToString(VkResult(res)));
         return false;
@@ -1328,8 +1330,27 @@ bool DeviceManager_VK::BeginFrame()
             BackBufferResizing();
             auto surfaceCaps = m_VulkanPhysicalDevice.getSurfaceCapabilitiesKHR(m_WindowSurface);
 
-            m_DeviceParams.backBufferWidth = surfaceCaps.currentExtent.width;
-            m_DeviceParams.backBufferHeight = surfaceCaps.currentExtent.height;
+            if (surfaceCaps.currentExtent.width != std::numeric_limits<uint32_t>::max() &&
+                surfaceCaps.currentExtent.height != std::numeric_limits<uint32_t>::max())
+            {
+                m_DeviceParams.backBufferWidth = surfaceCaps.currentExtent.width;
+                m_DeviceParams.backBufferHeight = surfaceCaps.currentExtent.height;
+            }
+            else
+            {
+                uint32_t width = m_DeviceParams.backBufferWidth;
+                uint32_t height = m_DeviceParams.backBufferHeight;
+                int fbWidth = 0;
+                int fbHeight = 0;
+                glfwGetFramebufferSize(m_Window, &fbWidth, &fbHeight);
+                if (fbWidth > 0 && fbHeight > 0)
+                {
+                    width = uint32_t(fbWidth);
+                    height = uint32_t(fbHeight);
+                }
+                m_DeviceParams.backBufferWidth = std::clamp(width, surfaceCaps.minImageExtent.width, surfaceCaps.maxImageExtent.width);
+                m_DeviceParams.backBufferHeight = std::clamp(height, surfaceCaps.minImageExtent.height, surfaceCaps.maxImageExtent.height);
+            }
 
             ResizeSwapChain();
             BackBufferResized();
