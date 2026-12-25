@@ -804,12 +804,24 @@ bool GltfImporter::Load(
         return result;
     };
 
-    std::unordered_map<const cgltf_image*, std::shared_ptr<LoadedTexture>> imageCache;
+    using ImageCacheKey = std::pair<const cgltf_image*, SRGBMode>;
+    struct ImageCacheKeyHash
+    {
+        size_t operator()(const ImageCacheKey& key) const
+        {
+            size_t hash = std::hash<const cgltf_image*>()(key.first);
+            hash ^= size_t(key.second) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+            return hash;
+        }
+    };
+
+    std::unordered_map<ImageCacheKey, std::shared_ptr<LoadedTexture>, ImageCacheKeyHash> imageCache;
 
     auto load_image = [&imageCache, &textureCache, threadPool, &load_image_data]
         (const cgltf_image* image, SRGBMode sRGBMode, bool searchForDDS)
     {
-        auto it = imageCache.find(image);
+        const ImageCacheKey key{ image, sRGBMode };
+        auto it = imageCache.find(key);
         if (it != imageCache.end())
             return it->second;
 
@@ -834,11 +846,22 @@ bool GltfImporter::Load(
                 loadedTexture = textureCache.LoadTextureFromFileDeferred(textureSource.path, loadOptions);
         }
 
-        imageCache[image] = loadedTexture;
+        imageCache[key] = loadedTexture;
         return loadedTexture;
     };
 
-    std::unordered_map<const cgltf_texture*, std::shared_ptr<LoadedTexture>> gltfTextureCache;
+    using GltfTextureCacheKey = std::pair<const cgltf_texture*, SRGBMode>;
+    struct GltfTextureCacheKeyHash
+    {
+        size_t operator()(const GltfTextureCacheKey& key) const
+        {
+            size_t hash = std::hash<const cgltf_texture*>()(key.first);
+            hash ^= size_t(key.second) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+            return hash;
+        }
+    };
+
+    std::unordered_map<GltfTextureCacheKey, std::shared_ptr<LoadedTexture>, GltfTextureCacheKeyHash> gltfTextureCache;
 
     auto load_texture = [objects, c_SearchForDds, &gltfTextureCache, &load_image, &load_image_data]
         (const cgltf_texture* texture, SRGBMode sRGBMode)
@@ -846,7 +869,8 @@ bool GltfImporter::Load(
         if (!texture)
             return std::shared_ptr<LoadedTexture>(nullptr);
 
-        auto it = gltfTextureCache.find(texture);
+        const GltfTextureCacheKey key{ texture, sRGBMode };
+        auto it = gltfTextureCache.find(key);
         if (it != gltfTextureCache.end())
             return it->second;
 
@@ -903,7 +927,7 @@ bool GltfImporter::Load(
             }
         }
 
-        gltfTextureCache[texture] = loadedTexture;
+        gltfTextureCache[key] = loadedTexture;
         return loadedTexture;
     };
 
