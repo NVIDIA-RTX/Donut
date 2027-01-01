@@ -112,7 +112,7 @@ void ConvertSpecularGlossToMetalRough(float3 diffuseColor, float3 specularColor,
     metalness = SolveMetalness(GetPerceivedBrightness(diffuseColor), GetPerceivedBrightness(specularColor), oneMinusSpecularStrength);
 
     float3 baseColorFromDiffuse = diffuseColor * (oneMinusSpecularStrength / (1 - c_DielectricSpecular) / max(1 - metalness, epsilon));
-    float3 baseColorFromSpecular = specularColor - c_DielectricSpecular * (1 - metalness) / max(metalness, epsilon);
+    float3 baseColorFromSpecular = (specularColor - c_DielectricSpecular * (1 - metalness)) / max(metalness, epsilon);
     baseColor = saturate(lerp(baseColorFromDiffuse, baseColorFromSpecular, metalness * metalness));
 }
 
